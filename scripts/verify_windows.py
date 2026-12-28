@@ -81,12 +81,32 @@ def find_windows(title_prefix: str):
     return found
 
 
+def window_area(hwnd) -> int:
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return 0
+    return max(0, rect.right - rect.left) * max(0, rect.bottom - rect.top)
+
+
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+
+
+def main_window(title_prefix: str):
+    """The window a person sees, not the small helper windows Tk also makes."""
+    hits = find_windows(title_prefix)
+    if not hits:
+        return None
+    visible = [(hwnd, title) for hwnd, title in hits if user32.IsWindowVisible(hwnd)]
+    pool = visible or hits
+    return max(pool, key=lambda item: window_area(item[0]))[0]
+
+
 def wait_for_window(title_prefix: str, timeout: float = 25.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
-        hits = find_windows(title_prefix)
-        if hits:
-            return hits[0][0]
+        hwnd = main_window(title_prefix)
+        if hwnd is not None:
+            return hwnd
         time.sleep(0.4)
     return None
 
@@ -304,6 +324,9 @@ def check_window(exe: Path) -> None:
             record("#15", "window styles", "FAIL", "the app started but opened no window. log: %s" % log_tail(log))
             return
         style = ex_style(hwnd)
+        print("windows titled CursorisKey: %s"
+              % [(window_title(h), hex(ex_style(h)), user32.IsWindowVisible(h), window_area(h))
+                 for h, _ in find_windows("CursorisKey")], flush=True)
         has_appwindow = bool(style & WS_EX_APPWINDOW)
         has_toolwindow = bool(style & WS_EX_TOOLWINDOW)
         visible = bool(user32.IsWindowVisible(hwnd))

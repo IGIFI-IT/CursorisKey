@@ -18,7 +18,7 @@ import logging
 import sys
 import threading
 import time
-from typing import Iterable, Set
+from typing import Iterable, Optional, Set, Tuple
 
 from .keys import DIRECTIONS, as_combo_list, normalize
 
@@ -178,6 +178,18 @@ KEYSYMS = {
 }
 
 
+def should_swallow(active: bool, message: int, vk: Optional[int], keys: Set[int],
+                   keydown_messages: Tuple[int, ...] = (0x0100, 0x0104)) -> bool:
+    """Whether the app should eat this key press.
+
+    Kept separate from the hook itself so the answer can be tested without
+    Windows, and so a mistake here can never be hidden inside a callback.
+    """
+    if not active or vk is None:
+        return False
+    return message in keydown_messages and vk in keys
+
+
 class WindowsSuppressor(Suppressor):
     name = "windows-hook"
 
@@ -231,17 +243,40 @@ class WindowsSuppressor(Suppressor):
             LOGGER.info("key suppression is off: %s", exc)
             return False
         self._user32 = user32
+
+        class KBDLLHOOKSTRUCT(ctypes.Structure):
+            _fields_ = [("vkCode", wintypes.DWORD), ("scanCode", wintypes.DWORD),
+                        ("flags", wintypes.DWORD), ("time", wintypes.DWORD),
+                        ("dwExtraInfo", ctypes.c_void_p)]
+
+        # Every one of these must be typed, or ctypes guesses. Guessing is what
+        # broke the keyboard: CallNextHookEx got a 64-bit pointer as a plain
+        # int, raised OverflowError inside the hook, and the hook then returned
+        # zero, which tells Windows to throw the key away. Typing them keeps the
+        # pointer whole and lets the key through.
+        user32.SetWindowsHookExW.restype = ctypes.c_void_p
+        user32.SetWindowsHookExW.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD]
+        user32.CallNextHookEx.restype = ctypes.c_ssize_t
+        user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+        user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+
         hook_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 
         def hook(code, wparam, lparam):
-            if code == 0 and self.active and wparam in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN):
-                try:
-                    vk = ctypes.cast(lparam, ctypes.POINTER(ctypes.c_ulong))[0]
-                except Exception:
-                    vk = None
-                if vk in self._vks:
+            # A hook that raises is a hook that eats the keyboard: Windows treats
+            # a zero return as "swallow this key". Whatever happens, this one
+            # passes the key on.
+            try:
+                vk = None
+                if code == 0:
+                    info = ctypes.cast(ctypes.c_void_p(lparam), ctypes.POINTER(KBDLLHOOKSTRUCT))
+                    vk = int(info.contents.vkCode)
+                if should_swallow(bool(self.active), int(wparam), vk, self._vks,
+                                  (self.WM_KEYDOWN, self.WM_SYSKEYDOWN)):
                     return 1
-            return user32.CallNextHookEx(None, code, wparam, lparam)
+            except Exception:
+                LOGGER.exception("the keyboard hook failed; the key goes through")
+            return user32.CallNextHookEx(self._hook, code, wparam, lparam)
 
         self._proc = hook_type(hook)
         self._hook = user32.SetWindowsHookExW(self.WH_KEYBOARD_LL, self._proc, None, 0)

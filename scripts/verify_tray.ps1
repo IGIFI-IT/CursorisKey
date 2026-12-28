@@ -33,6 +33,8 @@ $result = [ordered]@{
     tray_invoked  = $false
     taskbar_button = $false
     note          = ""
+    tray_buttons  = @()
+    taskbar_buttons = @()
 }
 
 $desktop = Get-Desktop
@@ -56,12 +58,26 @@ if ($null -ne $tasks) {
         }
     }
     if ($null -ne $button) { $result.taskbar_button = $true }
+    foreach ($item in $all) {
+        if ($item.Current.Name -and $result.taskbar_buttons.Count -lt 12) {
+            $result.taskbar_buttons += $item.Current.Name
+        }
+    }
 }
 
 # The tray icon. It may sit in the notification area or in the overflow flyout.
 $icon = $null
 $area = Find-ByClass $tray "TrayNotifyWnd"
-if ($null -ne $area) { $icon = Find-ByName $area "CursorisKey" }
+if ($null -ne $area) {
+    $icon = Find-ByName $area "CursorisKey"
+    $seen = $area.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($item in $seen) {
+        if ($item.Current.Name -and $result.tray_buttons.Count -lt 20) {
+            $result.tray_buttons += $item.Current.Name
+        }
+    }
+}
 if ($null -eq $icon) {
     $chevron = Find-ByName $tray "Notification Chevron"
     if ($null -ne $chevron) {
