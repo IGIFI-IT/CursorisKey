@@ -158,6 +158,8 @@ Version 0.1.0. The core is in place and verified on Linux/X11. Not done yet:
   focus, so a page may scroll while the pointer moves. Suppressing only the
   arrow keys needs a per-platform hook and is the next big item.
 - Wayland support, and a "start at login" option.
+- The on-screen indicator has not been run on a machine with Tk yet; it is
+  written and it degrades cleanly when Tk is missing, but it needs testing.
 
 ## Contributing
 
