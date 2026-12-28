@@ -35,6 +35,7 @@ def main() -> int:
         "pynput",
         "--collect-all",
         "pystray",
+        "--noupx",  # packed executables get flagged by antivirus heuristics
     ]
     if sys.platform in ("win32", "darwin"):
         args.append("--windowed")
