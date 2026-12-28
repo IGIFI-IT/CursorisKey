@@ -1,0 +1,55 @@
+name: Verify on Windows
+
+# Runs the app on a real Windows machine and checks the things that cannot be
+# checked anywhere else: the tray icon, the taskbar entry, the keyboard while
+# the app is running, the file properties, the release file name and what
+# Defender says about the binary. It builds and tests only: it publishes
+# nothing.
+
+on:
+  push:
+    branches: ["qa/windows-verification"]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: verify on windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build the executable
+        run: python scripts/build_binary.py
+
+      - name: Name the file the way a release does
+        shell: bash
+        run: |
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          cp dist/CursorisKey.exe "dist/CursorisKey-win-${version}.exe"
+          ls -l dist/
+          test -f "dist/CursorisKey-win-${version}.exe"
+
+      - name: Run the Windows checks
+        shell: bash
+        run: |
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          python scripts/verify_windows.py "dist/CursorisKey-win-${version}.exe"
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-verification
+          path: |
+            windows-verification.json
+            dist/*.exe
+          if-no-files-found: warn
