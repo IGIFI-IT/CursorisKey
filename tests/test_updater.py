@@ -94,3 +94,15 @@ def test_apply_refuses_when_running_from_source(tmp_path):
     with pytest.raises(updater.UpdateError) as caught:
         updater.apply_update(target, platform="linux")
     assert "from source" in str(caught.value)
+
+
+def test_check_keeps_the_release_page_url():
+    payload = {
+        "tag_name": "v0.3.0",
+        "html_url": "https://github.com/IGIFI-IT/CursorisKey/releases/tag/v0.3.0",
+        "assets": [
+            {"name": "CursorisKey-linux-x86_64", "browser_download_url": "https://example.test/linux", "size": 5}
+        ],
+    }
+    info = updater.check("0.2.0", platform="linux", opener=fake_opener(payload))
+    assert info.page_url.endswith("/v0.3.0")

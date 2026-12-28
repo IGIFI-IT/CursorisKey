@@ -39,6 +39,7 @@ class UpdateInfo:
     url: str
     size: int
     notes: str = ""
+    page_url: str = ""
 
 
 def parse_version(text: str) -> Tuple[int, ...]:
@@ -94,6 +95,7 @@ def check(current: str, platform: str | None = None, opener=None, url: str = API
                 url=asset.get("browser_download_url", ""),
                 size=int(asset.get("size") or 0),
                 notes=str(payload.get("body") or "")[:2000],
+                page_url=str(payload.get("html_url") or ""),
             )
     raise UpdateError("release %s has no download for this system (%s)" % (version, wanted))
 
