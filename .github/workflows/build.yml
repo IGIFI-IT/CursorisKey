@@ -9,6 +9,9 @@ jobs:
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # GitHub sometimes cancels the macOS runner on this account without a
+    # reason. The other two still build, and the release publishes what it got.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +54,7 @@ jobs:
   release:
     name: publish the release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -79,6 +82,9 @@ jobs:
               `xattr -dr com.apple.quarantine CursorisKey.app`.
             * **Linux** - `CursorisKey-linux-x86_64`. `chmod +x` it and run it;
               it needs an X11 session (Wayland cannot move the pointer).
+
+            If the macOS file is missing from this release, GitHub did not give
+            the build a macOS runner; it goes into the next release.
 
             Turn cursor control on and off with `Ctrl+Alt+Space`
             (`Cmd+Option+Space` on macOS), move with the arrow keys, click with
