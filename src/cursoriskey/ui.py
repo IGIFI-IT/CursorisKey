@@ -112,8 +112,8 @@ class Ui:
         self._build_main(root)
         root.update_idletasks()
         # Every screen uses the same window, at the same size.
-        width = 440
-        height = 470
+        width = 418
+        height = 442
         x = max(0, (root.winfo_screenwidth() - width) // 2)
         y = max(0, (root.winfo_screenheight() - height) // 2 - 40)
         root.geometry("%dx%d+%d+%d" % (width, height, x, y))
@@ -213,6 +213,8 @@ class Ui:
                 self.hide()
 
     def _speed_changed(self, level: int) -> None:
+        if getattr(self, "_speed_value", None) is not None:
+            self._speed_value.set(level)
         """The speed slider on the main window changes the live speed at once.
 
         It has to reach the config too: Settings is built from the config, so
@@ -254,61 +256,116 @@ class Ui:
         self._apply_state(self._active)
 
     def _build_main(self, root) -> None:
+        """The main screen, laid out like the approved design."""
         tk = self._tk
         colours = self._colours
-        frame = tk.Frame(root, bg=colours["window"], padx=0, pady=0)
+        frame = tk.Frame(root, bg=colours["window"])
         frame.pack(fill="both", expand=True)
         frame.configure(highlightthickness=1, highlightbackground=colours["border"])
 
         widgets.Header(frame, root, colours, "CursorisKey",
                        on_close=self.close_window, on_minimise=self.minimise).pack(fill="x")
 
-        body = tk.Frame(frame, bg=colours["window"], padx=16, pady=14)
+        body = tk.Frame(frame, bg=colours["window"], padx=18, pady=14)
         body.pack(fill="both", expand=True)
 
-        card = tk.Frame(body, bg=colours["card"], padx=14, pady=12,
-                        highlightthickness=1, highlightbackground=colours["border"])
+        # The tinted card. A canvas draws it rounded; the controls sit on a
+        # frame inside, inset far enough that its square corners stay hidden.
+        card = tk.Canvas(body, height=102, bg=colours["window"], highlightthickness=0, bd=0)
         card.pack(fill="x")
-        top = tk.Frame(card, bg=colours["card"])
+        inner = tk.Frame(card, bg=colours["card_tint"])
+        inner_id = card.create_window(14, 10, window=inner, anchor="nw")
+
+        def draw_card(_event=None):
+            width = max(1, card.winfo_width())
+            height = max(1, card.winfo_height())
+            card.delete("card")
+            widgets.rounded_rect(card, 0, 0, width - 1, height - 1, 10,
+                                 fill=colours["card_tint"], outline=colours["card_tint"],
+                                 tags="card")
+            card.tag_lower("card")
+            card.coords(inner_id, 14, 10)
+            card.itemconfigure(inner_id, width=width - 28)
+
+        card.bind("<Configure>", draw_card)
+
+        top = tk.Frame(inner, bg=colours["card_tint"])
         top.pack(fill="x")
-        tk.Label(top, text="Cursor control", bg=colours["card"], fg=colours["text"],
-                 font=("Helvetica", 11, "bold")).pack(side="left")
-        self._pill = widgets.Pill(top, colours)
+        tk.Label(top, text="Cursor control", bg=colours["card_tint"], fg=colours["text"],
+                 font=widgets.font(13, "bold")).pack(side="left")
+        self._pill = widgets.Pill(top, colours, bg=colours["card_tint"])
         self._pill.pack(side="right")
 
-        buttons = tk.Frame(card, bg=colours["card"])
+        buttons = tk.Frame(inner, bg=colours["card_tint"])
         buttons.pack(fill="x", pady=(10, 0))
-        self._start_button = widgets.FlatButton(buttons, colours, "▶  Start", self._start, primary=True)
-        self._start_button.pack(side="left", fill="x", expand=True, padx=(0, 6))
-        self._stop_button = widgets.FlatButton(buttons, colours, "■  Stop", self._stop)
-        self._stop_button.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self._start_button = widgets.Button(buttons, colours, "Start", self._start, primary=True,
+                                            glyph="▶", height=44, font_size=13, min_width=150,
+                                            bg=colours["card_tint"])
+        self._start_button.pack(side="left", fill="x", expand=True, padx=(0, 12))
+        self._stop_button = widgets.Button(buttons, colours, "Stop", self._stop, glyph="■",
+                                           height=44, font_size=13, min_width=99,
+                                           bg=colours["card_tint"])
+        self._stop_button.pack(side="left")
 
         shortcut = tk.Frame(body, bg=colours["window"])
-        shortcut.pack(fill="x", pady=(14, 0))
+        shortcut.pack(fill="x", pady=(16, 0))
         tk.Label(shortcut, text="Activation shortcut", bg=colours["window"], fg=colours["text"],
-                 font=("Helvetica", 10)).pack(side="left")
-        widgets.FlatButton(shortcut, colours, "Change", self._capture_shortcut, width=7).pack(side="right")
-        self._shortcut_chip = widgets.Chip(shortcut, colours, _pretty_combo(self.config.toggle_hotkey), width=8)
+                 font=widgets.font(12)).pack(side="left")
+        widgets.Button(shortcut, colours, "Change", self._capture_shortcut, height=28,
+                       font_size=11, bg=colours["window"]).pack(side="right")
+        self._shortcut_chip = widgets.Chip(shortcut, colours,
+                                           _pretty_combo(self.config.toggle_hotkey),
+                                           height=28, bg=colours["window"])
         self._shortcut_chip.pack(side="right", padx=(0, 8))
 
+        widgets.Divider(body, colours, bg=colours["window"]).pack(fill="x", pady=(14, 0))
+
         speed = tk.Frame(body, bg=colours["window"])
-        speed.pack(fill="x", pady=(12, 0))
+        speed.pack(fill="x", pady=(14, 0))
         tk.Label(speed, text="Cursor speed", bg=colours["window"], fg=colours["text"],
-                 font=("Helvetica", 10)).pack(side="left")
-        self._speed = widgets.Slider(speed, colours, self.config.speed_level, command=self._speed_changed)
-        self._speed.pack(side="right", fill="x", expand=True, padx=(12, 0))
+                 font=widgets.font(12)).pack(side="left", padx=(0, 14))
+        self._speed_value = widgets.ValueLabel(speed, colours, self.config.speed_level,
+                                               bg=colours["window"])
+        self._speed_value.pack(side="right")
+        self._speed = widgets.Slider(speed, colours, self.config.speed_level,
+                                     command=self._speed_changed, bg=colours["window"])
+        self._speed.pack(side="left", fill="x", expand=True)
 
-        hint = tk.Frame(body, bg=colours["window"])
-        hint.pack(fill="x", pady=(12, 0))
-        tk.Label(hint, text="Move with the arrow keys", bg=colours["window"], fg=colours["muted"],
-                 font=("Helvetica", 9)).pack(side="left")
+        spacer = tk.Frame(body, bg=colours["window"])
+        spacer.pack(fill="both", expand=True)
+
+        hint = tk.Canvas(body, height=38, bg=colours["window"], highlightthickness=0, bd=0)
+        hint.pack(fill="x")
+        hint_inner = tk.Frame(hint, bg=colours["row_tint"])
+        hint_id = hint.create_window(14, 6, window=hint_inner, anchor="nw")
+        tk.Label(hint_inner, text="Move with the arrow keys", bg=colours["row_tint"],
+                 fg=colours["muted"], font=widgets.font(11)).pack(side="left", pady=1)
         for arrow in reversed(HINT_KEYS):
-            widgets.Chip(hint, colours, arrow, width=2).pack(side="right", padx=2)
+            widgets.ArrowButton(hint_inner, colours, arrow, lambda: None,
+                                bg=colours["row_tint"]).pack(side="right", padx=(6, 0))
 
-        footer = tk.Frame(frame, bg=colours["header"], padx=16, pady=10)
+        def draw_hint(_event=None):
+            width = max(1, hint.winfo_width())
+            hint.delete("hint")
+            widgets.rounded_rect(hint, 0, 0, width - 1, 37, 8, fill=colours["row_tint"],
+                                 outline=colours["row_tint"], tags="hint")
+            hint.tag_lower("hint")
+            hint.coords(hint_id, 14, 6)
+            hint.itemconfigure(hint_id, width=width - 28)
+
+        hint.bind("<Configure>", draw_hint)
+
+        footer = tk.Frame(frame, bg=colours["window"])
         footer.pack(fill="x", side="bottom")
-        widgets.FlatButton(footer, colours, "?  Help", self._open_help).pack(side="right", padx=(8, 0))
-        widgets.FlatButton(footer, colours, "⚙  Settings", self._open_settings).pack(side="right")
+        widgets.Divider(footer, colours, bg=colours["window"]).pack(fill="x")
+        footer_row = tk.Frame(footer, bg=colours["window"], padx=18, pady=10)
+        footer_row.pack(fill="x")
+        widgets.Link(footer_row, colours, "About CursorisKey", self._open_about,
+                     bg=colours["window"]).pack(side="left")
+        widgets.Button(footer_row, colours, "Help", self._open_help, glyph="?", height=30,
+                       font_size=11, bg=colours["window"]).pack(side="right")
+        widgets.Button(footer_row, colours, "Settings", self._open_settings, glyph="⚙", height=30,
+                       font_size=11, bg=colours["window"]).pack(side="right", padx=(0, 8))
 
         self._apply_state(False)
 
@@ -531,9 +588,9 @@ class Ui:
         if self._pill is not None:
             self._pill.set(self._active)
         if self._start_button is not None:
-            self._start_button.configure(state="disabled" if self._active else "normal")
+            self._start_button.set_enabled(not self._active)
         if self._stop_button is not None:
-            self._stop_button.configure(state="normal" if self._active else "disabled")
+            self._stop_button.set_enabled(self._active)
         self._show_indicator(self._active)
 
 
@@ -582,17 +639,22 @@ class _Window:
         outer = tk.Frame(self.window, bg=colours["window"], highlightthickness=1,
                          highlightbackground=colours["border"])
         outer.pack(fill="both", expand=True)
-        header = tk.Frame(outer, bg=colours["header"])
+        header = tk.Frame(outer, bg=colours["header"], height=44)
         header.pack(fill="x")
+        header.pack_propagate(False)
         tk.Label(header, text=title, bg=colours["header"], fg=colours["text"],
-                 font=("Helvetica", 10, "bold")).pack(side="left", padx=14, pady=9)
-        tk.Button(header, text="✕", command=on_close, bd=0, relief="flat", bg=colours["header"],
-                  fg=colours["muted"], activebackground=colours["header"], font=("Helvetica", 11),
-                  cursor="hand2", padx=10).pack(side="right")
-        self.body = tk.Frame(outer, bg=colours["card"], padx=16, pady=14)
+                 font=widgets.font(12, "bold")).pack(side="left", padx=(18, 0))
+        close = tk.Label(header, text="✕", bg=colours["header"], fg=colours["muted"],
+                         font=widgets.font(11), cursor="hand2", padx=10)
+        close.pack(side="right", padx=(0, 8))
+        close.bind("<Button-1>", lambda _event: on_close())
+        self.body = tk.Frame(outer, bg=colours["card"], padx=18, pady=16)
         self.body.pack(fill="both", expand=True)
-        self.footer = tk.Frame(outer, bg=colours["header"], padx=14, pady=10)
-        self.footer.pack(fill="x", side="bottom")
+        footer = tk.Frame(outer, bg=colours["card"])
+        footer.pack(fill="x", side="bottom")
+        widgets.Divider(footer, colours, bg=colours["card"]).pack(fill="x")
+        self.footer = tk.Frame(footer, bg=colours["card"], padx=18, pady=12)
+        self.footer.pack(fill="x")
         self._drag = (0, 0)
         header.bind("<ButtonPress-1>", self._start_drag)
         header.bind("<B1-Motion>", self._drag_to)
@@ -618,7 +680,7 @@ class _Window:
 
 class SettingsWindow(_Window):
     def __init__(self, master, config: Config, on_save, colours, version: str, host=None, on_back=None):
-        super().__init__(master, colours, "Settings", 440, 470, self.close, host=host, on_back=on_back)
+        super().__init__(master, colours, "Settings", 418, 442, self.close, host=host, on_back=on_back)
         tk = self._tk
         body = self.body
         self.config = config
@@ -626,61 +688,64 @@ class SettingsWindow(_Window):
         self.version = version
         self._new_shortcut = None
 
-        body.columnconfigure(1, weight=1)
-        row = 0
+        def section(text: str, first: bool = False) -> None:
+            widgets.Section(body, colours, text).pack(fill="x", pady=(0 if first else 16, 8))
 
-        def section(text: str) -> None:
-            nonlocal row
-            tk.Label(body, text=text, bg=colours["card"], fg=colours["muted"],
-                     font=("Helvetica", 9)).grid(row=row, column=0, columnspan=2, sticky="w",
-                                                 pady=(12 if row else 2, 4))
-            row += 1
+        def row(text: str, top: int = 6):
+            line = tk.Frame(body, bg=colours["card"])
+            line.pack(fill="x", pady=(top, 0))
+            tk.Label(line, text=text, bg=colours["card"], fg=colours["text"],
+                     font=widgets.font(12)).pack(side="left")
+            return line
 
-        def label(text: str) -> None:
-            nonlocal row
-            tk.Label(body, text=text, bg=colours["card"], fg=colours["text"],
-                     font=("Helvetica", 10)).grid(row=row, column=0, sticky="w", pady=4)
+        section("Cursor control", first=True)
 
-        def right(widget) -> None:
-            nonlocal row
-            widget.grid(row=row, column=1, sticky="e", pady=4)
-            row += 1
+        shortcut = row("Activation shortcut", top=0)
+        widgets.Button(shortcut, colours, "Change", self._capture, height=28, font_size=11).pack(side="right")
+        self._chip = widgets.Chip(shortcut, colours, _pretty_combo(config.toggle_hotkey), height=28)
+        self._chip.pack(side="right", padx=(0, 8))
 
-        section("Cursor control")
-        label("Activation shortcut")
-        line = tk.Frame(body, bg=colours["card"])
-        self._chip = widgets.Chip(line, colours, _pretty_combo(config.toggle_hotkey), width=8)
-        self._chip.pack(side="left")
-        widgets.FlatButton(line, colours, "Change", self._capture, width=7).pack(side="left", padx=(8, 0))
-        right(line)
+        speed = row("Cursor speed")
+        self._speed_value = widgets.ValueLabel(speed, colours, config.speed_level)
+        self._speed_value.pack(side="right")
+        self._slider = widgets.Slider(speed, colours, config.speed_level,
+                                      command=self._speed_value.set)
+        self._slider.pack(side="left", fill="x", expand=True, padx=(0, 12))
 
-        label("Cursor speed")
-        self._slider = widgets.Slider(body, colours, config.speed_level)
-        right(self._slider)
+        widgets.Divider(body, colours).pack(fill="x", pady=(16, 0))
 
         section("Startup")
-        label("Launch at sign-in")
-        self._autostart = widgets.Toggle(body, colours, autostart_enabled())
-        right(self._autostart)
+        sign_in = row("Launch at sign-in", top=2)
+        self._autostart = widgets.Toggle(sign_in, colours, autostart_enabled())
+        self._autostart.pack(side="right")
 
-        label("Start minimized")
-        self._minimized = widgets.Toggle(body, colours, config.start_minimized)
-        right(self._minimized)
+        minimized = row("Start minimized", top=8)
+        self._minimized = widgets.Toggle(minimized, colours, config.start_minimized)
+        self._minimized.pack(side="right")
+
+        widgets.Divider(body, colours).pack(fill="x", pady=(16, 0))
 
         section("Appearance")
-        label("Theme")
-        self._theme = widgets.Segmented(body, colours, ("light", "dark", "system"), config.theme)
-        right(self._theme)
+        widgets.Label(body, colours, "Theme", size=12).pack(fill="x", pady=(0, 8))
+        self._theme = widgets.ThemeCards(body, colours, config.theme, config.accent,
+                                         command=self._theme_picked)
+        self._theme.pack(anchor="w")
 
-        label("Accent color")
-        self._accent = widgets.Swatches(body, colours, config.accent, ACCENT_ORDER)
-        right(self._accent)
+        accent = row("Accent color", top=14)
+        self._accent = widgets.Swatches(accent, colours, config.accent, ACCENT_ORDER)
+        self._accent.pack(side="right")
 
-        widgets.FlatButton(self.footer, colours, "Save", self.save, primary=True).pack(side="right")
-        widgets.FlatButton(self.footer, colours, "Cancel", self.close).pack(side="right", padx=(0, 8))
+        widgets.Button(self.footer, colours, "Save", self.save, primary=True,
+                       height=30, font_size=11).pack(side="right")
+        widgets.Button(self.footer, colours, "Cancel", self.close, height=30,
+                       font_size=11).pack(side="right", padx=(0, 8))
+
+    def _theme_picked(self, theme: str, accent: str) -> None:
+        """A theme card sets the theme, and the coloured ones set the accent."""
+        self._accent.set(accent)
 
     def _capture(self) -> None:
-        self._chip.configure(text="Press a key...")
+        self._chip.set_text("Press a key...")
         self.window.bind("<Key>", self._captured)
 
     def _captured(self, event) -> None:
@@ -690,7 +755,7 @@ class SettingsWindow(_Window):
         if not name:
             return
         self.window.unbind("<Key>")
-        self._chip.configure(text=_pretty_combo(name))
+        self._chip.set_text(_pretty_combo(name))
         self._new_shortcut = name
 
     def save(self) -> None:
@@ -698,7 +763,7 @@ class SettingsWindow(_Window):
         data.update(
             {
                 "speed_level": self._slider.get(),
-                "theme": self._theme.value,
+                "theme": self._theme.theme,
                 "accent": self._accent.value,
                 "launch_at_login": self._autostart.value,
                 "start_minimized": self._minimized.value,
@@ -744,64 +809,59 @@ def help_entries(shortcut: str) -> tuple:
 
 class HelpWindow(_Window):
     def __init__(self, master, config: Config, colours, on_about, host=None, on_back=None):
-        super().__init__(master, colours, "Help", 440, 400, self.close, host=host, on_back=on_back)
+        super().__init__(master, colours, "Help", 418, 442, self.close, host=host, on_back=on_back)
         tk = self._tk
         body = self.body
         entries = help_entries(_pretty_combo(config.toggle_hotkey))
         for index, (question, answer) in enumerate(entries):
             tk.Label(body, text=question, bg=colours["card"], fg=colours["text"],
-                     font=("Helvetica", 10, "bold"), wraplength=390, justify="left").pack(anchor="w", pady=(0 if index == 0 else 10, 2))
+                     font=widgets.font(12, "bold"), wraplength=380, justify="left",
+                     anchor="w").pack(fill="x", pady=(0 if index == 0 else 14, 4))
             tk.Label(body, text=answer, bg=colours["card"], fg=colours["muted"],
-                     font=("Helvetica", 9), wraplength=390, justify="left").pack(anchor="w")
-
-        link = tk.Label(self.footer, text="About CursorisKey", bg=colours["header"], fg=colours["accent"],
-                        font=("Helvetica", 9), cursor="hand2")
-        link.pack(side="left")
-        link.bind("<Button-1>", lambda _event: on_about())
-        widgets.FlatButton(self.footer, colours, "Close", self.close).pack(side="right")
+                     font=widgets.font(11), wraplength=380, justify="left",
+                     anchor="w").pack(fill="x")
+        widgets.Link(self.footer, colours, "About CursorisKey", on_about).pack(side="left")
+        widgets.Button(self.footer, colours, "Return", self.close, height=30,
+                       font_size=11).pack(side="right")
 
     def close(self) -> None:
         self.back()
 
 
 def about_rows(version: str) -> tuple:
-    """The About window's lines.
+    """The About screen's lines, with the real values from this build."""
+    from .buildinfo import REPOSITORY, dates
 
-    The creator's name and the two dates are not confirmed, so they stay as the
-    design's placeholders. Inventing them would be worse than leaving them
-    blank, and the project owner asked for placeholders.
-    """
+    created, updated = dates()
     return (
-        ("Created by", "[creator name(s)]"),
         ("Company", "IGIFI IT"),
         ("Current version", version),
-        ("Created", "[date]"),
-        ("Last updated", "[date]"),
-        ("GitHub project link", "https://github.com/IGIFI-IT/CursorisKey"),
+        ("Created", created),
+        ("Last updated", updated),
+        ("GitHub project link", REPOSITORY),
     )
 
 
 class AboutWindow(_Window):
     def __init__(self, master, colours, version: str, host=None, on_back=None):
-        super().__init__(master, colours, "About CursorisKey", 420, 340, self.close,
+        super().__init__(master, colours, "About CursorisKey", 418, 442, self.close,
                          host=host, on_back=on_back)
         tk = self._tk
         body = self.body
-        mark = artwork.photo("icon-64.png", master=body)
-        if mark is not None:
-            tk.Label(body, image=mark, bg=colours["card"], bd=0).pack(anchor="w", pady=(0, 8))
         tk.Label(body, text="CursorisKey", bg=colours["card"], fg=colours["text"],
-                 font=("Helvetica", 18, "bold")).pack(anchor="w", pady=(0, 10))
-        rows = about_rows(version)
-        for label, value in rows:
+                 font=widgets.font(20, "bold"), anchor="w").pack(fill="x", pady=(4, 12))
+        widgets.Divider(body, colours).pack(fill="x", pady=(0, 12))
+        for label, value in about_rows(version):
             line = tk.Frame(body, bg=colours["card"])
-            line.pack(fill="x", pady=3)
-            tk.Label(line, text=label, bg=colours["card"], fg=colours["muted"], width=18,
-                     anchor="w", font=("Helvetica", 9)).pack(side="left")
-            colour = colours["accent"] if value.startswith("http") else colours["text"]
-            tk.Label(line, text=value, bg=colours["card"], fg=colour, anchor="w",
-                     font=("Helvetica", 9)).pack(side="left")
-        widgets.FlatButton(self.footer, colours, "Close", self.close).pack(side="right")
+            line.pack(fill="x", pady=6)
+            tk.Label(line, text=label, bg=colours["card"], fg=colours["muted"], width=17,
+                     anchor="w", font=widgets.font(11)).pack(side="left")
+            is_link = str(value).startswith("http")
+            tk.Label(line, text=("%s  ↗" % value) if is_link else value, bg=colours["card"],
+                     fg=colours["accent"] if is_link else colours["text"], anchor="w",
+                     font=widgets.font(11)).pack(side="left")
+        widgets.Button(self.footer, colours, "Return", self.close, height=30,
+                       font_size=11).pack(side="right")
 
     def close(self) -> None:
         self.back()
