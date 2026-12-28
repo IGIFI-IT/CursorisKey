@@ -87,13 +87,14 @@ def test_slider_click_jumps_to_the_clicked_value(root):
 
 
 # -- a theme change shows up without a restart ---------------------------
-def test_saving_a_new_theme_redraws_the_window(root, tmp_path, monkeypatch):
+def test_saving_a_new_theme_redraws_the_window(tmp_path, monkeypatch):
     from cursoriskey import ui as ui_module
 
     monkeypatch.setattr(ui_module, "set_autostart", lambda enabled: (True, "ok"))
     config, _ = Config.from_dict({"theme": "light"}, platform="linux")
     window = ui_module.Ui(config=config, session=None, path=tmp_path / "config.json")
-    assert window.start() is True
+    if not window.start():
+        pytest.skip("no usable display for a Tk window")
     try:
         window._root.update()
         assert window._root.cget("bg") == colours("light")["window"]
