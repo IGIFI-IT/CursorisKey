@@ -720,6 +720,12 @@ def help_entries(shortcut: str) -> tuple:
             "How do I adjust cursor speed?",
             "Drag the Cursor speed slider left to slow down or right to speed up.",
         ),
+        (
+            "The keyboard seems to stop working.",
+            "Press Ctrl+Alt+Q to quit at any time: it is read even when another "
+            "window has the keyboard. Then start the app again and leave cursor "
+            "control off until you need it.",
+        ),
     )
 
 

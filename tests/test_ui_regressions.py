@@ -42,8 +42,14 @@ def test_help_uses_the_configured_shortcut():
     assert "F8" not in text
 
 
-def test_help_answers_all_three_questions():
-    assert len(help_entries("F8")) == 3
+def test_help_answers_the_common_questions():
+    entries = help_entries("F8")
+    assert len(entries) >= 3
+    questions = " ".join(question for question, _answer in entries).lower()
+    assert "start or stop" in questions
+    assert "change the shortcut" in questions
+    assert "cursor speed" in questions
+    assert "keyboard" in questions
 
 
 # -- About keeps the placeholders the design asks for --------------------
