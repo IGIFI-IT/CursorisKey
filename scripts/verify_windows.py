@@ -158,6 +158,10 @@ INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
 VK = {"f8": 0x77, "right": 0x27, "left": 0x25}
+# Letters go in as virtual keys, not as unicode: a unicode injection reaches the
+# window without a keysym, so a test cannot tell "a" from anything else.
+for _index, _letter in enumerate("abcdefghijklmnopqrstuvwxyz"):
+    VK[_letter] = 0x41 + _index
 
 
 class KEYBDINPUT(ctypes.Structure):
@@ -389,6 +393,7 @@ def check_tray(exe: Path) -> None:
         except Exception:
             info = {"tray_found": False, "note": "the tray check printed nothing: %s"
                     % (tray.stdout or tray.stderr).strip()[:200]}
+        print("tray check: %s" % json.dumps(info), flush=True)
         if not info.get("tray_found"):
             record("#11", "tray icon present", "SKIP", info.get("note", "not found"))
             record("#11", "tray brings the window back", "SKIP",

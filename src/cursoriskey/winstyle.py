@@ -11,11 +11,23 @@ GWL_EXSTYLE = -20
 
 
 def _handle(window):
-    """The native window handle behind a Tk toplevel."""
+    """The native window the shell sees for a Tk toplevel.
+
+    Tk puts its own window inside a wrapper window, and winfo_id() is the inner
+    one. The taskbar, Alt+Tab and the extended styles that control them belong
+    to the wrapper, so styling the inner window changes nothing that shows.
+    """
     try:
-        return int(window.winfo_id())
+        handle = int(window.winfo_id())
     except Exception:
         return None
+    try:
+        import ctypes
+
+        parent = ctypes.WinDLL("user32").GetParent(handle)
+        return int(parent) if parent else handle
+    except Exception:
+        return handle
 
 
 def apply_style(window, transform) -> bool:
@@ -33,11 +45,16 @@ def apply_style(window, transform) -> bool:
         import ctypes
 
         user32 = ctypes.WinDLL("user32", use_last_error=True)
-        current = user32.GetWindowLongW(handle, GWL_EXSTYLE)
+        # The Ptr forms are the 64-bit ones; the plain forms truncate handles.
+        user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+        user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+        current = int(user32.GetWindowLongPtrW(ctypes.c_void_p(handle), GWL_EXSTYLE))
         wanted = transform(current)
         if wanted == current:
             return True
-        user32.SetWindowLongW(handle, GWL_EXSTYLE, wanted)
+        user32.SetWindowLongPtrW(ctypes.c_void_p(handle), GWL_EXSTYLE, wanted)
         # The shell only picks up the change when the window is hidden again.
         window.withdraw()
         window.deiconify()
