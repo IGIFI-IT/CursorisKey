@@ -51,11 +51,13 @@ class TrayIcon:
             return False
 
         items = [
-            pystray.MenuItem("Settings…", lambda *_: self.on_settings(), default=True),
+            pystray.MenuItem("Settings…", lambda *_: self.on_settings()),
             pystray.MenuItem("Turn cursor mode on / off", lambda *_: self.on_toggle()),
         ]
         if self.on_show is not None:
-            items.insert(0, pystray.MenuItem("Show window", lambda *_: self.on_show()))
+            # A double click runs the default item, and the default must be the
+            # one that brings the window back, not Settings.
+            items.insert(0, pystray.MenuItem("Show window", lambda *_: self.on_show(), default=True))
         items.extend([pystray.Menu.SEPARATOR, pystray.MenuItem("Quit", lambda *_: self.on_quit())])
 
         try:

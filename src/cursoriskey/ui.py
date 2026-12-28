@@ -22,6 +22,7 @@ from . import __version__
 from .autostart import is_enabled as autostart_enabled, set_enabled as set_autostart
 from .config import Config, config_path, save, speed_for_level
 from .theme import ACCENT_ORDER, detect_dark, palette
+from . import winstyle, winwindow
 
 
 class _LazyWidgets:
@@ -73,6 +74,7 @@ class Ui:
         self._start_button = None
         self._stop_button = None
         self._shortcut_chip = None
+        self._setting_speed = False
         self._indicator = None
         self._indicator_size = (240, 56)
 
@@ -96,6 +98,9 @@ class Ui:
             root.overrideredirect(True)  # the design has its own header
         except Exception:
             pass
+        # A borderless window is a tool window to Windows, which keeps it out
+        # of the taskbar and Alt+Tab. Give it a normal taskbar entry.
+        winstyle.apply_style(root, winwindow.with_appwindow)
         root.configure(bg=self._colours["window"])
         self._build_main(root)
         root.update_idletasks()
@@ -131,9 +136,28 @@ class Ui:
                 pass
 
     def show(self) -> None:
-        if self._root is not None:
+        """Bring the main window back and put it in front of everything else."""
+        if self._root is None:
+            return
+        try:
             self._root.deiconify()
+            # lift() alone is not enough on Windows: the window can come back
+            # behind the application the user is in, which reads as "nothing
+            # happened". A short topmost pulse always raises it.
+            self._root.attributes("-topmost", True)
             self._root.lift()
+            self._root.focus_force()
+            self._root.after(250, lambda: self._drop_topmost())
+        except Exception:  # pragma: no cover - window closing
+            pass
+
+    def _drop_topmost(self) -> None:
+        if self._root is None:
+            return
+        try:
+            self._root.attributes("-topmost", False)
+        except Exception:  # pragma: no cover - window closing
+            pass
 
     def hide(self) -> None:
         if self._root is not None:
@@ -172,6 +196,21 @@ class Ui:
                 self._root.iconify()
             except Exception:
                 self.hide()
+
+    def _speed_changed(self, level: int) -> None:
+        """The speed slider on the main window changes the live speed at once.
+
+        It has to reach the config too: Settings is built from the config, so
+        without this a later Save would write the old speed back over the one
+        the user just dragged.
+        """
+        if self._setting_speed:
+            return
+        self.config, _ = Config.from_dict(
+            {**self.config.to_dict(), "speed_level": int(level)}, platform=sys.platform
+        )
+        if self.on_apply is not None:
+            self.on_apply(self.config)
 
     def _retheme(self) -> None:
         """Redraw the open windows with the theme and accent now in the config."""
@@ -241,7 +280,7 @@ class Ui:
         speed.pack(fill="x", pady=(12, 0))
         tk.Label(speed, text="Cursor speed", bg=colours["window"], fg=colours["text"],
                  font=("Helvetica", 10)).pack(side="left")
-        self._speed = widgets.Slider(speed, colours, self.config.speed_level)
+        self._speed = widgets.Slider(speed, colours, self.config.speed_level, command=self._speed_changed)
         self._speed.pack(side="right", fill="x", expand=True, padx=(12, 0))
 
         hint = tk.Frame(body, bg=colours["window"])
@@ -272,6 +311,9 @@ class Ui:
             window.overrideredirect(True)
             window.attributes("-topmost", True)
             window.attributes("-alpha", 0.9)
+            # Never let the indicator take the keyboard: if it does, typing
+            # goes to the indicator and the keyboard looks dead.
+            winstyle.apply_style(window, winwindow.with_noactivate)
         except Exception:
             pass
         window.configure(bg=colours["pill_on_bg"])
@@ -384,7 +426,11 @@ class Ui:
             notes.append("start at sign-in: %s" % message)
         theme_changed = (self._colours != palette(config.theme, config.accent, detect_dark()))
         self._shortcut_chip.configure(text=_pretty_combo(config.toggle_hotkey))
-        self._speed.set(config.speed_level)
+        self._setting_speed = True
+        try:
+            self._speed.set(config.speed_level)
+        finally:
+            self._setting_speed = False
         if theme_changed:
             self._retheme()
         if self.on_apply is not None:

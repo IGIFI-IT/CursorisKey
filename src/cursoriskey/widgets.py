@@ -159,18 +159,32 @@ class Slider(tk.Frame):
             width=6, command=self._changed,
         )
         self.scale.pack(side="left", fill="x", expand=True)
-        self.scale.bind("<Button-1>", self._jump)
+        # Tk's own press-and-drag moves the thumb, which is what people expect;
+        # a plain click is turned into a jump on release instead, so the drag
+        # never gets cut off by our own binding.
+        self._press_x = None
+        self.scale.bind("<ButtonPress-1>", self._remember_press)
+        self.scale.bind("<ButtonRelease-1>", self._jump)
         self.label = tk.Label(self, text="%d / 10" % self.var.get(), bg=colours["card"],
                               fg=colours["muted"], font=("Helvetica", 9), width=6, anchor="w")
         self.label.pack(side="left", padx=(8, 0))
 
+    def _remember_press(self, event):
+        self._press_x = event.x
+        return None  # let Tk start its own drag
+
     def _jump(self, event):
-        """A click on the track goes to that value, not one step from the thumb."""
+        """A click (not a drag) on the track goes straight to that value."""
+        start = self._press_x
+        self._press_x = None
+        if start is None or abs(event.x - start) > 3:
+            return None
         width = max(1, self.scale.winfo_width())
         value = slider_value(event.x, width, self.SLIDER_LENGTH, 1, 10)
-        self.var.set(value)
-        self._changed()
-        return "break"
+        if value != self.get():
+            self.var.set(value)
+            self._changed()
+        return None
 
     def _changed(self, _value=None) -> None:
         self.label.configure(text="%d / 10" % self.var.get())
