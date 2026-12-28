@@ -228,8 +228,10 @@ python scripts/build_binary.py
 
 The result lands in `dist/`: `CursorisKey.exe` on Windows, `CursorisKey.app` on
 macOS, `CursorisKey` on Linux. PyInstaller cannot cross compile, so each build
-runs on its own system - the `Build` workflow does exactly that on the three
-runners and publishes the three files on a `v*` tag.
+runs on its own system - the `Build` workflow does exactly that and publishes
+the files on a `v*` tag. It stamps the tag into the version the app reports, so
+the app knows which release it came from. Windows and Linux build every time;
+the macOS job has never been given a runner.
 
 ## Updates
 
