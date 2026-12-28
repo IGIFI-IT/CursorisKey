@@ -36,6 +36,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
+      - name: Stamp the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: python scripts/set_version.py "${GITHUB_REF_NAME}"
       - name: Build
         run: python scripts/build_binary.py
       - name: Package (Linux)
@@ -88,6 +92,7 @@ jobs:
             If the macOS file is missing from this release, GitHub did not give
             the build a macOS runner; it goes into the next release.
 
-            Turn cursor control on and off with `Ctrl+Alt+Space`
-            (`Cmd+Option+Space` on macOS), move with the arrow keys, click with
-            `Space`, leave with `Esc`. Settings live in the tray icon.
+            Press `F8` to turn cursor control on and off, move with the arrow
+            keys, click with `Space`, leave the mode with `Esc`, and quit with
+            `Ctrl+Alt+Q`. The settings window opens from the app window or the
+            tray icon.

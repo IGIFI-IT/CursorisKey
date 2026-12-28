@@ -1,0 +1,31 @@
+name: macOS check
+
+# Run by hand from the Actions tab. It is not part of CI because GitHub cancels
+# the macOS runners on this account, which would turn every CI run red for a
+# reason that has nothing to do with the code. Nothing is released from here:
+# the Build workflow has never been given a macOS runner either.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    name: macOS tests and smoke check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run the unit tests
+        run: python -m pytest
+      - name: Self check (session, movement, click, suppression)
+        shell: bash
+        env:
+          PYTHONPATH: src
+        continue-on-error: true
+        run: python -m cursoriskey --selftest

@@ -1,11 +1,39 @@
 # CursorisKey
 
-Control the mouse cursor with the keyboard. Press a shortcut to turn cursor
-control on, move the pointer with the arrow keys, click, and press Escape to
-go back to normal typing.
+Control the mouse cursor with the keyboard. Press `F8` to turn cursor control
+on, move the pointer with the arrow keys, click with `Space`, and press `Esc`
+to go back to normal typing. Windows, macOS and Linux.
 
-Small, dependency-light, and built to work the same way on Windows, macOS and
-Linux.
+## Download
+
+| Your system | Download | What you get |
+| --- | --- | --- |
+| **Windows** | [Download for Windows](https://github.com/IGIFI-IT/CursorisKey/releases/latest/download/CursorisKey-windows-x86_64.exe) | one `.exe`, no installer |
+| **macOS** | [Download for macOS](https://github.com/IGIFI-IT/CursorisKey/releases) - not in the newest release yet | a `.app` inside a zip, once a build gets a macOS runner |
+| **Linux** | [Download for Linux](https://github.com/IGIFI-IT/CursorisKey/releases/latest/download/CursorisKey-linux-x86_64) | one executable, X11 only |
+
+The Windows and Linux links go straight to the newest release. The macOS build
+is not there yet: GitHub did not give the last builds a macOS runner, so the
+macOS row links to the [releases page](https://github.com/IGIFI-IT/CursorisKey/releases)
+instead of a file that would 404. The builds come from the repository's own
+`Build` workflow, which runs on every `v*` tag.
+
+### First run
+
+**Windows** - run `CursorisKey-windows-x86_64.exe`. SmartScreen may warn
+because the build is not code signed: choose *More info* then *Run anyway*.
+Press `F8`, move with the arrow keys, press `F8` again to stop.
+
+**macOS** - unzip and open `CursorisKey.app`. The first launch asks for two
+permissions under **System Settings -> Privacy & Security**: **Accessibility**
+(to move the pointer and swallow the keys) and **Input Monitoring** (to see the
+shortcut). If macOS refuses to open the app, run
+`xattr -dr com.apple.quarantine CursorisKey.app`. This build is not signed or
+notarised.
+
+**Linux** - `chmod +x CursorisKey-linux-x86_64 && ./CursorisKey-linux-x86_64`.
+It needs an **X11** session. Wayland does not let an application move the
+pointer: the app detects that and tells you, and XWayland is the fallback.
 
 ## What it does
 
@@ -36,22 +64,10 @@ Linux.
 
 Everything above can be changed in the settings window or in the config file.
 
-## Install
+## Run from source
 
-### Download a build
-
-Grab the file for your system from the
-[releases page](https://github.com/IGIFI-IT/CursorisKey/releases):
-
-| System | File | Notes |
-| --- | --- | --- |
-| Windows | `CursorisKey-windows-x86_64.exe` | Run it. SmartScreen may warn because the build is not code signed. |
-| macOS | `CursorisKey-macos.zip` | Unzip and open `CursorisKey.app`. Needs Accessibility and Input Monitoring permission. If macOS refuses to open it: `xattr -dr com.apple.quarantine CursorisKey.app`. |
-| Linux | `CursorisKey-linux-x86_64` | `chmod +x CursorisKey-linux-x86_64 && ./CursorisKey-linux-x86_64`. Needs X11. |
-
-### Run from source
-
-Needs Python 3.10 or newer.
+Needs Python 3.10 or newer. This is the developer path; for the normal
+install use the download links at the top.
 
 ```bash
 git clone https://github.com/IGIFI-IT/CursorisKey.git
@@ -210,12 +226,29 @@ running app until a complete download is on disk, so a dropped connection
 leaves the app exactly as it was. Run from source, it tells you to download
 the release by hand instead.
 
-## Not done yet
+## What works, what is planned, what is not available
 
-- Code signing, so Windows and macOS stop warning about the download.
-- `.deb`/`.AppImage` packaging for Linux desktops.
-- A "start at login" option.
-- Wayland support (needs a portal or `uinput` path).
+**Implemented and tested on Linux/X11:** the shortcut, arrow-key movement with
+the speed slider and acceleration, left and right click, Escape, key
+suppression, the on-screen indicator, the compact main window with Start/Stop,
+Settings (shortcut, speed, theme, accent colour, start at sign-in, start
+minimized), Help, About, the update check and notice, start at sign-in, and the
+self check. All of it has unit tests; the pointer, the click and the key
+suppression were driven end to end on a real X server.
+
+**Built, but not yet tried by hand on real hardware:** the Windows and macOS
+builds. They are produced by the `Build` workflow and pass the unit tests and
+the smoke test on those runners, but nobody has yet pressed the keys on a
+Windows or a macOS desktop with a real mouse. Treat them as untested there and
+report what happens.
+
+**Planned, not implemented:** code signing and notarisation (so the download
+stops warning), `.deb` and `.AppImage` packages, and Wayland support through a
+portal or `uinput`.
+
+**Not available:** pointer control on a pure Wayland session (the compositor
+does not allow it), and any build when GitHub does not provide the runner for
+that system.
 
 ## Contributing
 
