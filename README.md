@@ -9,14 +9,14 @@ to go back to normal typing. Windows, macOS and Linux.
 | Your system | Download | What you get |
 | --- | --- | --- |
 | **Windows** | [Download for Windows](https://github.com/IGIFI-IT/CursorisKey/releases/latest/download/CursorisKey-windows-x86_64.exe) | one `.exe`, no installer |
-| **macOS** | [Download for macOS](https://github.com/IGIFI-IT/CursorisKey/releases/latest/download/CursorisKey-macos.zip) | a `.app` inside a zip |
+| **macOS** | [Download for macOS](https://github.com/IGIFI-IT/CursorisKey/releases) - not in the newest release yet | a `.app` inside a zip, once a build gets a macOS runner |
 | **Linux** | [Download for Linux](https://github.com/IGIFI-IT/CursorisKey/releases/latest/download/CursorisKey-linux-x86_64) | one executable, X11 only |
 
-If a link above does not work, that file is not in the newest release yet:
-open the [releases page](https://github.com/IGIFI-IT/CursorisKey/releases) to
-see what is actually there. The builds come from the repository's own `Build`
-workflow, which runs on every `v*` tag; the macOS file is the one most likely
-to be missing, because GitHub sometimes does not give the build a macOS runner.
+The Windows and Linux links go straight to the newest release. The macOS build
+is not there yet: GitHub did not give the last builds a macOS runner, so the
+macOS row links to the [releases page](https://github.com/IGIFI-IT/CursorisKey/releases)
+instead of a file that would 404. The builds come from the repository's own
+`Build` workflow, which runs on every `v*` tag.
 
 ### First run
 
