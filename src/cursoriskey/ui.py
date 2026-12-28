@@ -2,8 +2,9 @@
 
 Four screens, exactly as drawn: the main window (status pill, Start/Stop,
 activation shortcut, cursor speed, the arrow key hint), Settings, Help and
-About. The owner asked for one addition the design does not have: an Updates
-section in Settings, with the current version and a "Check for updates" button.
+About. There is no update system: the project owner asked for it to be taken
+out, so the app never talks to GitHub Releases and Settings has no Updates
+section.
 
 Tk runs on the main thread, while the keyboard listener calls in from another
 thread, so everything that crosses that boundary goes through a queue that Tk
@@ -74,8 +75,6 @@ class Ui:
         self._shortcut_chip = None
         self._indicator = None
         self._indicator_size = (240, 56)
-        self._update_banner = None
-        self._update_info = None
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> bool:
@@ -155,10 +154,6 @@ class Ui:
 
     def toggle_mode(self) -> None:
         self._queue.put(("toggle", None))
-
-    def offer_update(self, info) -> None:
-        """Called from the update check thread when a newer release exists."""
-        self._queue.put(("update", info))
 
     # -- the main window ---------------------------------------------------
     def close_window(self) -> None:
@@ -255,8 +250,6 @@ class Ui:
                  font=("Helvetica", 9)).pack(side="left")
         for arrow in reversed(HINT_KEYS):
             widgets.Chip(hint, colours, arrow, width=2).pack(side="right", padx=2)
-
-        self._update_banner = tk.Frame(frame, bg=colours["pill_on_bg"], padx=14, pady=7)
 
         footer = tk.Frame(frame, bg=colours["header"], padx=16, pady=10)
         footer.pack(fill="x", side="bottom")
@@ -410,8 +403,6 @@ class Ui:
                     self._open_settings()
                 elif kind == "toggle":
                     self.session.toggle()
-                elif kind == "update":
-                    self._show_update(value)
         except queue.Empty:
             pass
         except Exception:  # pragma: no cover - window closing
@@ -421,43 +412,6 @@ class Ui:
                 self._root.after(50, self._drain)
             except Exception:
                 pass
-
-    def _show_update(self, info) -> None:
-        self._update_info = info
-        banner = self._update_banner
-        if banner is None:
-            return
-        tk = self._tk
-        colours = self._colours
-        for child in list(banner.winfo_children()):
-            child.destroy()
-        tk.Label(banner, text="Version %s is available" % info.version, bg=colours["pill_on_bg"],
-                 fg=colours["pill_on_fg"], font=("Helvetica", 9)).pack(side="left")
-        tk.Button(banner, text="x", bd=0, relief="flat", bg=colours["pill_on_bg"],
-                  fg=colours["pill_on_fg"], activebackground=colours["pill_on_bg"],
-                  cursor="hand2", font=("Helvetica", 9), command=self._dismiss_update).pack(side="right")
-        widgets.FlatButton(banner, colours, "Download", self._open_release).pack(side="right", padx=(0, 8))
-        banner.pack(fill="x", side="bottom")
-        if self._root is not None:
-            self._root.geometry("")
-            self._root.update_idletasks()
-
-    def _dismiss_update(self) -> None:
-        if self._update_banner is not None:
-            self._update_banner.pack_forget()
-
-    def _open_release(self) -> None:
-        import webbrowser
-
-        url = ""
-        if self._update_info is not None:
-            url = getattr(self._update_info, "page_url", "") or ""
-        if not url:
-            url = "https://github.com/IGIFI-IT/CursorisKey/releases/latest"
-        try:
-            webbrowser.open(url)
-        except Exception:  # pragma: no cover - no browser on the machine
-            LOGGER.info("could not open the release page; it is %s", url)
 
     def _apply_state(self, active: bool) -> None:
         self._active = bool(active)
@@ -532,7 +486,6 @@ class SettingsWindow(_Window):
         self.on_save = on_save
         self.version = version
         self._new_shortcut = None
-        self._pending = None
 
         body.columnconfigure(1, weight=1)
         row = 0
@@ -584,21 +537,6 @@ class SettingsWindow(_Window):
         self._accent = widgets.Swatches(body, colours, config.accent, ACCENT_ORDER)
         right(self._accent)
 
-        section("Updates")
-        tk.Label(body, text="Current version %s" % version, bg=colours["card"], fg=colours["text"],
-                 font=("Helvetica", 10)).grid(row=row, column=0, columnspan=2, sticky="w")
-        row += 1
-        self._update_status = tk.Label(body, text="", bg=colours["card"], fg=colours["muted"],
-                                       font=("Helvetica", 9), wraplength=380, justify="left")
-        self._update_status.grid(row=row, column=0, columnspan=2, sticky="w", pady=(2, 6))
-        row += 1
-        update_buttons = tk.Frame(body, bg=colours["card"])
-        update_buttons.grid(row=row, column=0, columnspan=2, sticky="w")
-        row += 1
-        widgets.FlatButton(update_buttons, colours, "Check for updates", self._check_updates).pack(side="left")
-        self._install_button = widgets.FlatButton(update_buttons, colours, "Download and install",
-                                                  self._install_update, primary=True)
-
         widgets.FlatButton(self.footer, colours, "Save", self.save, primary=True).pack(side="right")
         widgets.FlatButton(self.footer, colours, "Cancel", self.close).pack(side="right", padx=(0, 8))
 
@@ -615,39 +553,6 @@ class SettingsWindow(_Window):
         self.window.unbind("<Key>")
         self._chip.configure(text=_pretty_combo(name))
         self._new_shortcut = name
-
-    def _check_updates(self) -> None:
-        from . import updater
-
-        self._update_status.configure(text="Checking...")
-        try:
-            info = updater.check(self.version)
-        except updater.UpdateError as exc:
-            self._update_status.configure(text=str(exc))
-            return
-        if info is None:
-            self._update_status.configure(text="You have the newest version.")
-            self._install_button.pack_forget()
-            return
-        size = ("%.1f MB" % (info.size / 1048576.0)) if info.size else "unknown size"
-        self._update_status.configure(text="Version %s is available (%s)." % (info.version, size))
-        self._pending = info
-        self._install_button.pack(side="left", padx=(8, 0))
-
-    def _install_update(self) -> None:
-        from . import updater
-
-        if self._pending is None:
-            return
-        self._update_status.configure(text="Downloading...")
-        try:
-            path = updater.download(self._pending)
-            message = updater.apply_update(path)
-        except updater.UpdateError as exc:
-            self._update_status.configure(text=str(exc))
-            return
-        self._update_status.configure(text=message)
-        self._install_button.pack_forget()
 
     def save(self) -> None:
         data = self.config.to_dict()

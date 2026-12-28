@@ -102,10 +102,3 @@ def test_theme_and_accent_are_validated():
     assert (bad.theme, bad.accent) == ("system", "blue")
     assert len(warnings) == 2
 
-
-def test_updates_are_checked_on_start_by_default():
-    config, _ = Config.from_dict({}, platform="linux")
-    assert config.check_updates is True
-    off, warnings = Config.from_dict({"check_updates": False}, platform="linux")
-    assert off.check_updates is False
-    assert warnings == []

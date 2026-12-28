@@ -1,8 +1,8 @@
 """Write the release tag into the package so the app knows its own version.
 
 The Build workflow runs this with the tag it is building (``v0.2.2``), so the
-binary reports the same version as the release it came from. Without it the
-updater would see the newest release as newer than the running app forever.
+binary reports the same version as the release it came from, and About shows
+the right number.
 
 Usage: python scripts/set_version.py v0.2.2
 """

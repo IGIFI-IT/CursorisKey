@@ -102,8 +102,8 @@ cursoriskey --verbose          # more logging
 
 The windows follow the project's design: the main window has the status pill,
 Start/Stop, the activation shortcut, the cursor speed slider and the arrow key
-hint; **Settings** has cursor control, startup and appearance, plus an
-**Updates** section; **Help** answers the three common questions and opens
+hint; **Settings** has cursor control, startup and appearance; **Help**
+answers the three common questions and opens
 **About**. Settings opens from the app window and from the tray icon, and it
 saves to the same JSON file the app reads at start-up:
 
@@ -235,13 +235,10 @@ the macOS job has never been given a runner.
 
 ## Updates
 
-The Settings window shows the version you are running and has a **Check for
-updates** button. It asks GitHub for the newest release, and only if you press
-**Download and install** does it fetch the file for your system, check the
-size, and replace this copy. It never restarts itself and never touches the
-running app until a complete download is on disk, so a dropped connection
-leaves the app exactly as it was. Run from source, it tells you to download
-the release by hand instead.
+There is no update system in this build. The project owner asked for it to be
+taken out, so the app never contacts GitHub, never shows an update notice and
+has no Updates section in Settings. To get a newer version, download it from
+the releases page and replace the file you are running.
 
 ## What works, what is planned, what is not available
 
@@ -249,7 +246,7 @@ the release by hand instead.
 the speed slider and acceleration, left and right click, Escape, key
 suppression, the on-screen indicator, the compact main window with Start/Stop,
 Settings (shortcut, speed, theme, accent colour, start at sign-in, start
-minimized), Help, About, the update check and notice, start at sign-in, and the
+minimized), Help, About, start at sign-in, and the
 self check. All of it has unit tests; the pointer, the click and the key
 suppression were driven end to end on a real X server.
 
