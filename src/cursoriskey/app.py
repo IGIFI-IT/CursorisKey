@@ -163,7 +163,11 @@ class Application:
                 on_quit=self.stop_event.set,
                 on_show=self.ui.show,
             )
-            self.tray.start()
+            if not self.tray.start():
+                self.tray = None
+        # Close to the tray only when the tray icon is really on screen;
+        # otherwise closing the window has to stop the app.
+        self.ui.close_to_tray = bool(self.tray is not None and self.tray.is_visible())
 
         try:
             self.listener = create_listener(self.session.press, self.session.release)

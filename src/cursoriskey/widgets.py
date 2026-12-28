@@ -5,6 +5,8 @@ from __future__ import annotations
 import tkinter as tk
 from typing import Callable, Optional
 
+from .controls import slider_value
+
 
 class Header(tk.Frame):
     """The window header: icon, title, minimise and close, and drag to move."""
@@ -113,15 +115,21 @@ class Toggle(tk.Canvas):
         self._draw()
 
     def _draw(self) -> None:
+        """Draw the switch so both states read clearly on either theme.
+
+        The knob is white, so it gets a border: without one a white knob on a
+        white card looks like a switch with a piece missing.
+        """
         self.delete("all")
         on = self.value
         track = self.colours["accent"] if on else self.colours["input"]
+        edge = self.colours["border"]
         knob = "#ffffff"
         self.create_oval(0, 2, 16, 18, fill=track, outline=track)
         self.create_oval(22, 2, 38, 18, fill=track, outline=track)
         self.create_rectangle(8, 2, 30, 18, fill=track, outline=track)
         x = 22 if on else 2
-        self.create_oval(x, 2, x + 16, 18, fill=knob, outline=knob)
+        self.create_oval(x, 1, x + 18, 19, fill=knob, outline=edge)
 
     def _toggle(self, _event=None) -> None:
         self.value = not self.value
@@ -137,6 +145,8 @@ class Toggle(tk.Canvas):
 class Slider(tk.Frame):
     """A slider from 1 to 10 with the current value shown as "5 / 10"."""
 
+    SLIDER_LENGTH = 18
+
     def __init__(self, master, colours, value: int, command=None):
         super().__init__(master, bg=colours["card"])
         self.colours = colours
@@ -149,9 +159,18 @@ class Slider(tk.Frame):
             width=6, command=self._changed,
         )
         self.scale.pack(side="left", fill="x", expand=True)
+        self.scale.bind("<Button-1>", self._jump)
         self.label = tk.Label(self, text="%d / 10" % self.var.get(), bg=colours["card"],
                               fg=colours["muted"], font=("Helvetica", 9), width=6, anchor="w")
         self.label.pack(side="left", padx=(8, 0))
+
+    def _jump(self, event):
+        """A click on the track goes to that value, not one step from the thumb."""
+        width = max(1, self.scale.winfo_width())
+        value = slider_value(event.x, width, self.SLIDER_LENGTH, 1, 10)
+        self.var.set(value)
+        self._changed()
+        return "break"
 
     def _changed(self, _value=None) -> None:
         self.label.configure(text="%d / 10" % self.var.get())

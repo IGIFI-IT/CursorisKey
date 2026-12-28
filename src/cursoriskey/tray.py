@@ -76,6 +76,21 @@ class TrayIcon:
             LOGGER.info("the tray icon stopped (%s)", exc)
             self.available = False
 
+    def is_visible(self) -> bool:
+        """True only when the desktop actually shows the icon.
+
+        pystray can start happily and then fail to dock the icon (a desktop
+        with no system tray, or a bare X server). When that happens the window
+        is the only way in, so it must not close to a tray that is not there.
+        """
+        icon = self._icon
+        if icon is None or not self.available:
+            return False
+        try:
+            return bool(icon.visible)
+        except Exception:  # pragma: no cover - tray backend quirk
+            return False
+
     def set_active(self, active: bool) -> None:
         if self._icon is None:
             return
