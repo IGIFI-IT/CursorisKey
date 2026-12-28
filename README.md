@@ -2,18 +2,20 @@
 
 Control the mouse cursor with the keyboard. Press `F8` to turn cursor control
 on, move the pointer with the arrow keys, click with `Space`, and press `Esc`
-to go back to normal typing. Windows, macOS and Linux.
+to go back to normal typing. There are builds for **Windows** and **Linux**
+today. The macOS code is in the repository but there is no macOS build yet:
+GitHub never gave this repository a macOS runner.
 
 ## Download
 
 | Your system | Download | What you get |
 | --- | --- | --- |
 | **Windows** | [Download for Windows](https://github.com/IGIFI-IT/CursorisKey/releases/latest/download/CursorisKey-windows-x86_64.exe) | one `.exe`, no installer |
-| **macOS** | [Download for macOS](https://github.com/IGIFI-IT/CursorisKey/releases) - not in the newest release yet | a `.app` inside a zip, once a build gets a macOS runner |
+| **macOS** | [no macOS file yet](https://github.com/IGIFI-IT/CursorisKey/releases) | not built: no macOS runner, so nothing to download |
 | **Linux** | [Download for Linux](https://github.com/IGIFI-IT/CursorisKey/releases/latest/download/CursorisKey-linux-x86_64) | one executable, X11 only |
 
-The Windows and Linux links go straight to the newest release. The macOS build
-is not there yet: GitHub did not give the last builds a macOS runner, so the
+The Windows and Linux links go straight to the newest release. There is no
+macOS file at all: GitHub did not give the last builds a macOS runner, so the
 macOS row links to the [releases page](https://github.com/IGIFI-IT/CursorisKey/releases)
 instead of a file that would 404. The builds come from the repository's own
 `Build` workflow, which runs on every `v*` tag.
@@ -24,12 +26,13 @@ instead of a file that would 404. The builds come from the repository's own
 because the build is not code signed: choose *More info* then *Run anyway*.
 Press `F8`, move with the arrow keys, press `F8` again to stop.
 
-**macOS** - unzip and open `CursorisKey.app`. The first launch asks for two
+**macOS** - there is nothing to download yet. If you build it yourself from
+source (`python scripts/build_binary.py`), the first launch asks for two
 permissions under **System Settings -> Privacy & Security**: **Accessibility**
 (to move the pointer and swallow the keys) and **Input Monitoring** (to see the
 shortcut). If macOS refuses to open the app, run
-`xattr -dr com.apple.quarantine CursorisKey.app`. This build is not signed or
-notarised.
+`xattr -dr com.apple.quarantine CursorisKey.app`. It is not signed or notarised,
+and it has never been run: see the macOS note below.
 
 **Linux** - `chmod +x CursorisKey-linux-x86_64 && ./CursorisKey-linux-x86_64`.
 It needs an **X11** session. Wayland does not let an application move the
@@ -149,8 +152,17 @@ Windows yet; please open an issue with what you see.
 
 ### macOS
 
-Same story: the build and the smoke test run on a macOS runner. Two
-permissions are needed, both under **System Settings -> Privacy & Security**:
+**Supported in the code, never built, never run.** The macOS backend, the
+Quartz key suppression and the login item are written and covered by the unit
+tests, but GitHub never gave this repository a macOS runner: the build jobs sat
+in the queue and were then cancelled. The one macOS smoke check that did get a
+runner crashed with a segmentation fault inside `--selftest` before printing a
+result, so there is an open macOS bug and no macOS build. Treat macOS as
+unverified; the check can be started by hand from the Actions tab (`macOS
+check`).
+
+When it does run, two permissions are needed, both under
+**System Settings -> Privacy & Security**:
 
 - **Accessibility** - to move the cursor, click, and swallow the keys.
 - **Input Monitoring** - to see the shortcut and the arrow keys.
@@ -194,15 +206,18 @@ python -m cursoriskey --selftest
 - **`scripts/e2e_suppression.sh`** opens a second window that records the keys
   it receives, and checks that the arrow key reaches it while the mode is off
   and does not reach it while the mode is on.
-- **`cursoriskey --selftest`** is the smoke test CI runs on Ubuntu, Windows and
-  macOS. It proves the mouse backend loads, the listener starts, the mode turns
+- **`cursoriskey --selftest`** is the smoke test CI runs on Ubuntu and
+  Windows. It proves the mouse backend loads, the listener starts, the mode turns
   on, movement is computed and applied, a click goes through, whether key
   suppression could start, and whether Tk is there. It cannot prove that a
   person pressing the keys on a real desktop sees the pointer move; that needs
   a machine with a keyboard and a screen.
 
-CI runs the unit tests on Ubuntu, Windows and macOS (Python 3.10 and 3.12), the
-smoke test on all three, and both X11 end-to-end scripts on Ubuntu.
+CI runs the unit tests on Ubuntu and Windows (Python 3.10 and 3.12), the
+smoke test on both, and both X11 end-to-end scripts on Ubuntu. macOS is not in
+CI: GitHub cancels the macOS runners on this account, which turned every run red
+for a reason that had nothing to do with the code. The `macOS check` workflow
+runs the same tests there when someone starts it by hand.
 
 ## Building a standalone binary
 
@@ -213,8 +228,10 @@ python scripts/build_binary.py
 
 The result lands in `dist/`: `CursorisKey.exe` on Windows, `CursorisKey.app` on
 macOS, `CursorisKey` on Linux. PyInstaller cannot cross compile, so each build
-runs on its own system - the `Build` workflow does exactly that on the three
-runners and publishes the three files on a `v*` tag.
+runs on its own system - the `Build` workflow does exactly that and publishes
+the files on a `v*` tag. It stamps the tag into the version the app reports, so
+the app knows which release it came from. Windows and Linux build every time;
+the macOS job has never been given a runner.
 
 ## Updates
 
@@ -236,11 +253,13 @@ minimized), Help, About, the update check and notice, start at sign-in, and the
 self check. All of it has unit tests; the pointer, the click and the key
 suppression were driven end to end on a real X server.
 
-**Built, but not yet tried by hand on real hardware:** the Windows and macOS
-builds. They are produced by the `Build` workflow and pass the unit tests and
-the smoke test on those runners, but nobody has yet pressed the keys on a
-Windows or a macOS desktop with a real mouse. Treat them as untested there and
-report what happens.
+**Built, but not yet tried by hand on real hardware:** the Windows build. It
+is produced by the `Build` workflow and passes the unit tests and the smoke test
+on the Windows runner, but nobody has yet pressed the keys on a Windows desktop
+with a real mouse. Treat it as untested there and report what happens.
+
+**macOS:** in the code, not built, not run. There is no macOS file in the
+release because GitHub never gave the build a macOS runner.
 
 **Planned, not implemented:** code signing and notarisation (so the download
 stops warning), `.deb` and `.AppImage` packages, and Wayland support through a
