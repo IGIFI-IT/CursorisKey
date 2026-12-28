@@ -20,7 +20,9 @@ class Clock:
 
 
 def default_config(**overrides):
-    config, warnings = Config.from_dict(overrides)
+    # Pin the platform so the defaults (the toggle hotkey differs on macOS)
+    # are the same on every runner.
+    config, warnings = Config.from_dict(overrides, platform="linux")
     assert not [w for w in warnings if "unknown setting" in w]
     return config
 

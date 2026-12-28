@@ -132,7 +132,7 @@ def test_applying_a_new_config_keeps_the_bindings_in_step():
     session.release("space")
     assert backend.clicks == ["left"]
 
-    new_config, _ = Config.from_dict({"left_click": ["enter"], "speed": 480.0})
+    new_config, _ = Config.from_dict({"left_click": ["enter"], "speed": 480.0}, platform="linux")
     session.apply_config(new_config)
 
     session.press("space")
@@ -148,7 +148,7 @@ def test_applying_a_new_config_keeps_the_bindings_in_step():
 def test_applying_a_new_config_rearms_the_hotkey():
     config = default_config()
     session, backend, clock = build_session(config=config)
-    new_config, _ = Config.from_dict({"toggle_hotkey": "<ctrl>+<shift>+k"})
+    new_config, _ = Config.from_dict({"toggle_hotkey": "<ctrl>+<shift>+k"}, platform="linux")
     session.apply_config(new_config)
 
     session.press("ctrl")

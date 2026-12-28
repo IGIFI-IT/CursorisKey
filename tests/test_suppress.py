@@ -28,6 +28,6 @@ def test_the_right_suppressor_is_picked_per_platform():
 def test_config_has_suppression_on_by_default():
     config = default_config()
     assert config.suppress_keys is True
-    off, warnings = type(config).from_dict({"suppress_keys": False})
+    off, warnings = type(config).from_dict({"suppress_keys": False}, platform="linux")
     assert off.suppress_keys is False
     assert warnings == []
