@@ -479,7 +479,7 @@ class _Window:
 
 class SettingsWindow(_Window):
     def __init__(self, master, config: Config, on_save, colours, version: str):
-        super().__init__(master, colours, "Settings", 440, 620, self.close)
+        super().__init__(master, colours, "Settings", 440, 470, self.close)
         tk = self._tk
         body = self.body
         self.config = config
