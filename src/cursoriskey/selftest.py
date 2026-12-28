@@ -34,6 +34,11 @@ from .session import Session
 from .suppress import create_suppressor, suppression_keys
 
 
+def _step(name: str) -> None:
+    """Mark the step about to run, flushed so a hard crash still leaves a trail."""
+    print("selftest step: %s" % name, file=sys.stderr, flush=True)
+
+
 def run(config) -> int:
     report: Dict[str, object] = {
         "version": __version__,
@@ -46,6 +51,7 @@ def run(config) -> int:
     blocked: List[str] = report["blocked"]  # type: ignore[assignment]
     failures: List[str] = []
 
+    _step("mouse_backend")
     # 1. the real mouse backend, if this machine lets us have one
     try:
         from .pynput_mouse import create_backend
@@ -64,6 +70,7 @@ def run(config) -> int:
     engine = CursorEngine(backend, StepCalculator(config), config.tick_hz)
     session = Session(engine, config)
 
+    _step("keyboard_listener")
     # 2. the global keyboard listener
     seen: List[str] = []
     listener = None
@@ -77,6 +84,7 @@ def run(config) -> int:
         checks["keyboard_listener"] = {"ok": False, "blocked": True, "error": str(exc)}
         blocked.append("keyboard_listener")
 
+    _step("session")
     # 3. the mode turns on and movement reaches the backend
     try:
         now = time.monotonic()
@@ -107,6 +115,7 @@ def run(config) -> int:
         checks["session"] = {"ok": False, "error": str(exc)}
         failures.append("session")
 
+    _step("click")
     # 4. a click goes through without raising
     try:
         session.set_active(True)
@@ -118,6 +127,7 @@ def run(config) -> int:
     finally:
         session.set_active(False)
 
+    _step("synthetic_keys")
     # 5. synthetic key events, when the OS lets us post them
     if listener is not None:
         try:
@@ -131,6 +141,7 @@ def run(config) -> int:
         except Exception as exc:
             checks["synthetic_keys"] = {"ok": False, "error": str(exc), "seen": list(seen)}
 
+    _step("suppression")
     # 6. key suppression
     try:
         suppressor = create_suppressor()
