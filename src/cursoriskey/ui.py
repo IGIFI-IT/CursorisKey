@@ -74,6 +74,8 @@ class Ui:
         self._shortcut_chip = None
         self._indicator = None
         self._indicator_size = (240, 56)
+        self._update_banner = None
+        self._update_info = None
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> bool:
@@ -153,6 +155,10 @@ class Ui:
 
     def toggle_mode(self) -> None:
         self._queue.put(("toggle", None))
+
+    def offer_update(self, info) -> None:
+        """Called from the update check thread when a newer release exists."""
+        self._queue.put(("update", info))
 
     # -- the main window ---------------------------------------------------
     def close_window(self) -> None:
@@ -249,6 +255,8 @@ class Ui:
                  font=("Helvetica", 9)).pack(side="left")
         for arrow in reversed(HINT_KEYS):
             widgets.Chip(hint, colours, arrow, width=2).pack(side="right", padx=2)
+
+        self._update_banner = tk.Frame(frame, bg=colours["pill_on_bg"], padx=14, pady=7)
 
         footer = tk.Frame(frame, bg=colours["header"], padx=16, pady=10)
         footer.pack(fill="x", side="bottom")
@@ -402,6 +410,8 @@ class Ui:
                     self._open_settings()
                 elif kind == "toggle":
                     self.session.toggle()
+                elif kind == "update":
+                    self._show_update(value)
         except queue.Empty:
             pass
         except Exception:  # pragma: no cover - window closing
@@ -411,6 +421,43 @@ class Ui:
                 self._root.after(50, self._drain)
             except Exception:
                 pass
+
+    def _show_update(self, info) -> None:
+        self._update_info = info
+        banner = self._update_banner
+        if banner is None:
+            return
+        tk = self._tk
+        colours = self._colours
+        for child in list(banner.winfo_children()):
+            child.destroy()
+        tk.Label(banner, text="Version %s is available" % info.version, bg=colours["pill_on_bg"],
+                 fg=colours["pill_on_fg"], font=("Helvetica", 9)).pack(side="left")
+        tk.Button(banner, text="x", bd=0, relief="flat", bg=colours["pill_on_bg"],
+                  fg=colours["pill_on_fg"], activebackground=colours["pill_on_bg"],
+                  cursor="hand2", font=("Helvetica", 9), command=self._dismiss_update).pack(side="right")
+        widgets.FlatButton(banner, colours, "Download", self._open_release).pack(side="right", padx=(0, 8))
+        banner.pack(fill="x", side="bottom")
+        if self._root is not None:
+            self._root.geometry("")
+            self._root.update_idletasks()
+
+    def _dismiss_update(self) -> None:
+        if self._update_banner is not None:
+            self._update_banner.pack_forget()
+
+    def _open_release(self) -> None:
+        import webbrowser
+
+        url = ""
+        if self._update_info is not None:
+            url = getattr(self._update_info, "page_url", "") or ""
+        if not url:
+            url = "https://github.com/IGIFI-IT/CursorisKey/releases/latest"
+        try:
+            webbrowser.open(url)
+        except Exception:  # pragma: no cover - no browser on the machine
+            LOGGER.info("could not open the release page; it is %s", url)
 
     def _apply_state(self, active: bool) -> None:
         self._active = bool(active)

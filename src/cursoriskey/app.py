@@ -176,6 +176,13 @@ class Application:
             self._cleanup()
             return 3
 
+        if self.config.check_updates and ui_ok:
+            threading.Thread(
+                target=self._check_updates,
+                name="cursoriskey-update-check",
+                daemon=True,
+            ).start()
+
         self.ticker = threading.Thread(
             target=tick_loop,
             args=(self.session, self.config.tick_hz, self.stop_event),
@@ -205,6 +212,19 @@ class Application:
         finally:
             self._cleanup()
         return 0
+
+    def _check_updates(self) -> None:
+        """Ask GitHub for a newer release in the background, without blocking."""
+        from . import updater
+
+        try:
+            info = updater.check(__version__)
+        except Exception as exc:  # offline, rate limited, no release yet
+            LOGGER.debug("update check skipped: %s", exc)
+            return
+        if info is not None and self.ui is not None:
+            LOGGER.info("version %s is available", info.version)
+            self.ui.offer_update(info)
 
     def _cleanup(self) -> None:
         self.stop_event.set()

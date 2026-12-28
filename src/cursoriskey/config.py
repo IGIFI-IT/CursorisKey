@@ -71,6 +71,7 @@ def default_config_dict(platform: str | None = None) -> Dict[str, Any]:
         "tick_hz": 60,
         "show_hud": True,
         "suppress_keys": True,
+        "check_updates": True,
     }
 
 
@@ -95,6 +96,7 @@ class Config:
     tick_hz: int = 60
     show_hud: bool = True
     suppress_keys: bool = True
+    check_updates: bool = True
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -183,6 +185,7 @@ class Config:
         merged["acceleration"] = bool(merged["acceleration"])
         merged["show_hud"] = bool(merged["show_hud"])
         merged["suppress_keys"] = bool(merged["suppress_keys"])
+        merged["check_updates"] = bool(merged["check_updates"])
         merged["launch_at_login"] = bool(merged["launch_at_login"])
         merged["start_minimized"] = bool(merged["start_minimized"])
 
