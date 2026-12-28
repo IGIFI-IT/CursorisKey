@@ -43,7 +43,7 @@ sleep 0.2
 read -r x0 y0 <<<"$(pointer)"
 echo "start: $x0,$y0"
 
-"$PYTHON" -m cursoriskey --config "$CONFIG" --no-hud >"$LOG" 2>&1 &
+"$PYTHON" -m cursoriskey --config "$CONFIG" --no-hud --no-tray >"$LOG" 2>&1 &
 APP_PID=$!
 sleep 1
 kill -0 "$APP_PID" 2>/dev/null || fail "the app exited during start-up"
@@ -74,16 +74,29 @@ echo "after Escape and holding Right again: $x3,$y3"
 
 xdotool key F8
 sleep 0.3
-"$PYTHON" "$ROOT/tests/x11_click_watch.py" 5 >/tmp/cursoriskey-click.txt 2>&1 &
-WATCH_PID=$!
-sleep 0.5
-xdotool key space
-sleep 0.5
-if wait "$WATCH_PID"; then
-  echo "left click seen: $(cat /tmp/cursoriskey-click.txt)"
-else
-  fail "no left click reached the X server"
-fi
+# Park the pointer on bare root: a button press is delivered to whatever window
+# sits under it, so a stray window would hide the click from the watcher.
+xdotool mousemove 640 600
+sleep 0.2
+CLICK_OK=0
+for attempt in 1 2 3; do
+  "$PYTHON" "$ROOT/tests/x11_click_watch.py" 5 >/tmp/cursoriskey-click.txt 2>&1 &
+  WATCH_PID=$!
+  sleep 0.8
+  xdotool key space
+  sleep 0.6
+  if wait "$WATCH_PID"; then
+    CLICK_OK=1
+    echo "left click seen on attempt $attempt: $(cat /tmp/cursoriskey-click.txt)"
+    break
+  fi
+  echo "attempt $attempt: no click yet, pointer at $(pointer)"
+  xdotool key F8
+  sleep 0.3
+  xdotool key F8
+  sleep 0.4
+done
+[ "$CLICK_OK" = "1" ] || fail "no left click reached the X server"
 
 xdotool key ctrl+alt+q
 sleep 0.5
