@@ -69,6 +69,7 @@ class Ui:
         self._help = None
         self._about = None
         self._capturing = False
+        self._capture_mods = set()
         self._colours = palette(config.theme, config.accent, detect_dark())
         self._pill = None
         self._start_button = None
@@ -352,23 +353,64 @@ class Ui:
         if self._root is None:
             return
         self._capturing = True
+        self._capture_mods = set()
         self._shortcut_chip.configure(text="Press a key…")
-        self._root.bind("<Key>", self._captured_key)
+        self._root.bind("<KeyPress>", self._captured_key)
+        self._root.bind("<KeyRelease>", self._captured_release)
+
+    def _stop_capture(self) -> None:
+        self._capturing = False
+        self._capture_mods = set()
+        if self._root is not None:
+            for sequence in ("<KeyPress>", "<KeyRelease>"):
+                try:
+                    self._root.unbind(sequence)
+                except Exception:
+                    pass
+
+    def _captured_release(self, event) -> None:
+        from .keys import normalize
+
+        if not self._capturing:
+            return
+        self._capture_mods.discard(normalize(getattr(event, "keysym", "") or ""))
 
     def _captured_key(self, event) -> None:
-        from .keys import normalize
+        """Take the shortcut the user presses, including modifiers.
+
+        Up to three parts are allowed (Ctrl+F+Space); a modifier on its own
+        keeps waiting for the key that goes with it, and a combination that
+        cannot work says why instead of silently doing nothing.
+        """
+        from .keys import MODIFIER_ALIASES, combo_problem, compose_combo, normalize
 
         if not self._capturing:
             return
         name = normalize(getattr(event, "keysym", "") or "")
         if not name:
             return
-        self._capturing = False
-        if self._root is not None:
-            self._root.unbind("<Key>")
-        self._shortcut_chip.configure(text=_pretty_combo(name))
+        if name in MODIFIER_ALIASES.values():
+            self._capture_mods.add(name)
+            self._shortcut_chip.configure(text=_pretty_combo(compose_combo(self._capture_mods, "…")))
+            return
+        if name == "esc" and not self._capture_mods:
+            self._stop_capture()
+            self._shortcut_chip.configure(text=_pretty_combo(self.config.toggle_hotkey))
+            return
+        try:
+            combo = compose_combo(self._capture_mods, name)
+        except ValueError as exc:
+            self._shortcut_chip.configure(text=str(exc))
+            return
+        problem = combo_problem(combo, reserved=[self.config.quit_hotkey])
+        if problem:
+            self._shortcut_chip.configure(text=problem)
+            self._capture_mods = set()
+            return
+        self._stop_capture()
+        self._shortcut_chip.configure(text=_pretty_combo(combo))
         self.config, _ = Config.from_dict(
-            {**self.config.to_dict(), "toggle_hotkey": name}, platform=sys.platform
+            {**self.config.to_dict(), "toggle_hotkey": combo}, platform=sys.platform
         )
         self._save(self.config, [])
 

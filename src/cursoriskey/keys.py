@@ -52,6 +52,13 @@ def normalize(name: str) -> str:
     text = str(name).strip().lower().strip("<>")
     if text in MODIFIER_ALIASES:
         return MODIFIER_ALIASES[text]
+    # Tk reports the left and right halves of a modifier as separate keysyms
+    # (Control_L, Shift_R, Alt_L); they all mean the same modifier here.
+    if text == "alt_gr":
+        return "alt"
+    for suffix in ("_l", "_r"):
+        if text.endswith(suffix) and text[:-2] in MODIFIER_ALIASES:
+            return MODIFIER_ALIASES[text[:-2]]
     if text in KEY_ALIASES:
         return KEY_ALIASES[text]
     return text
@@ -134,3 +141,45 @@ class BindingTable:
             if binding.matches(key, pressed_set):
                 return binding.action
         return None
+
+
+MAX_COMBO_PARTS = 3
+MODIFIER_ORDER = ("ctrl", "alt", "shift", "cmd")
+
+
+def compose_combo(modifiers: Iterable[str], key: str) -> str:
+    """Build a canonical combo from the modifiers held and the key pressed.
+
+    ``({"ctrl"}, "F")`` becomes ``"ctrl+f"``; the modifiers always come out in
+    the same order so two users pressing the same thing save the same combo.
+    """
+    held = {normalize(m) for m in modifiers}
+    held = {m for m in held if m in MODIFIER_ALIASES.values()}
+    name = normalize(key)
+    if not name:
+        raise ValueError("no key")
+    if name in MODIFIER_ALIASES.values():
+        raise ValueError("that key is a modifier on its own")
+    parts = [m for m in MODIFIER_ORDER if m in held] + [name]
+    return "+".join(parts)
+
+
+def combo_problem(combo: str, reserved: Iterable[str] = ()) -> str:
+    """Return a short reason this combo cannot be the activation shortcut."""
+    try:
+        parts = split_combo(combo)
+    except ValueError:
+        return "press a key"
+    if len(parts) > MAX_COMBO_PARTS:
+        return "use at most three keys"
+    if all(part in MODIFIER_ALIASES.values() for part in parts):
+        return "add a normal key after the modifiers"
+    if len(set(parts)) != len(parts):
+        return "that key is repeated"
+    for other in reserved:
+        try:
+            if set(split_combo(other)) == set(parts):
+                return "that is already the quit shortcut"
+        except ValueError:
+            continue
+    return ""
