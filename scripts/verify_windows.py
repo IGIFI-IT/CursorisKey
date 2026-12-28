@@ -1,10 +1,10 @@
 """Check the Windows-only claims by running the built app on a Windows machine.
 
-    python scripts/verify_windows.py dist\\CursorisKey.exe
+    python scripts/verify_windows.py dist\\CursorisKey-win-0.2.4.exe
 
 Every check prints PASS, FAIL or SKIP with the thing it saw, and the run ends
-with a summary. Exit code 1 only when something failed: a check that cannot run
-in this session (no taskbar, for example) is a SKIP and says why.
+with a summary. Exit code 1 only when something failed: a check this session
+cannot run (no taskbar, no way to inject keys) is a SKIP and says why.
 
 Covers: the release file name (#8), the file properties (#16), the tray icon
 bringing the window back (#11), the window staying in front with a taskbar
@@ -30,6 +30,7 @@ RESULTS = []
 GWL_EXSTYLE = -20
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_APPWINDOW = 0x00040000
+DESKTOP_READOBJECTS = 0x0001
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -42,6 +43,12 @@ user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+user32.OpenInputDesktop.restype = wintypes.HANDLE
+user32.OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+user32.FindWindowW.restype = wintypes.HWND
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
 
 
 def record(number, name, state, detail):
@@ -49,7 +56,15 @@ def record(number, name, state, detail):
     print("%-4s %-6s %-42s %s" % (number, state, name, detail), flush=True)
 
 
-def find_windows(title_prefix: str, pid: int = 0):
+# --- windows ---------------------------------------------------------------
+
+def find_windows(title_prefix: str):
+    """Top-level windows whose title starts with the prefix.
+
+    The pid is deliberately not used: a one-file PyInstaller build starts a
+    child process, and the window belongs to that child, not to the process we
+    launched.
+    """
     found = []
     EnumProc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
 
@@ -58,26 +73,33 @@ def find_windows(title_prefix: str, pid: int = 0):
         if length:
             buffer = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buffer, length + 1)
-            title = buffer.value
-            if title.startswith(title_prefix):
-                owner = wintypes.DWORD()
-                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-                if not pid or owner.value == pid:
-                    found.append((hwnd, title))
+            if buffer.value.startswith(title_prefix):
+                found.append((hwnd, buffer.value))
         return True
 
     user32.EnumWindows(EnumProc(callback), 0)
     return found
 
 
-def wait_for_window(title_prefix: str, pid: int = 0, timeout: float = 25.0):
+def wait_for_window(title_prefix: str, timeout: float = 25.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
-        hits = find_windows(title_prefix, pid)
+        hits = find_windows(title_prefix)
         if hits:
             return hits[0][0]
         time.sleep(0.4)
     return None
+
+
+def visible_windows(title_prefix: str):
+    return [hwnd for hwnd, _ in find_windows(title_prefix) if user32.IsWindowVisible(hwnd)]
+
+
+def window_title(hwnd) -> str:
+    length = user32.GetWindowTextLengthW(hwnd)
+    buffer = ctypes.create_unicode_buffer(length + 1)
+    user32.GetWindowTextW(hwnd, buffer, length + 1)
+    return buffer.value
 
 
 def ex_style(hwnd) -> int:
@@ -90,6 +112,26 @@ def cursor_x() -> int:
     return point.x
 
 
+def session_id() -> int:
+    sid = wintypes.DWORD()
+    kernel32.ProcessIdToSessionId(kernel32.GetCurrentProcessId(), ctypes.byref(sid))
+    return sid.value
+
+
+def input_desktop_available() -> bool:
+    handle = user32.OpenInputDesktop(0, False, DESKTOP_READOBJECTS)
+    return bool(handle)
+
+
+def has_taskbar() -> bool:
+    return bool(user32.FindWindowW("Shell_TrayWnd", None))
+
+
+def environment() -> None:
+    print("session %d, input desktop: %s, taskbar: %s"
+          % (session_id(), input_desktop_available(), has_taskbar()), flush=True)
+
+
 # --- sending keys -----------------------------------------------------------
 
 INPUT_KEYBOARD = 1
@@ -100,7 +142,7 @@ VK = {"f8": 0x77, "right": 0x27, "left": 0x25}
 
 class KEYBDINPUT(ctypes.Structure):
     _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
-                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG))]
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_void_p)]
 
 
 class _INPUTunion(ctypes.Union):
@@ -111,50 +153,93 @@ class INPUT(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("union", _INPUTunion)]
 
 
-def _send(scan: int, vk: int, flags: int) -> None:
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+
+
+def _send(scan: int, vk: int, flags: int) -> int:
     item = INPUT(type=INPUT_KEYBOARD)
     item.union.ki = KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=None)
-    user32.SendInput(1, ctypes.byref(item), ctypes.sizeof(INPUT))
+    return user32.SendInput(1, ctypes.byref(item), ctypes.sizeof(INPUT))
 
 
-def tap(key: str) -> None:
+def tap(key: str) -> int:
+    sent = 0
     if key in VK:
-        _send(0, VK[key], 0)
+        sent = _send(0, VK[key], 0)
         time.sleep(0.05)
-        _send(0, VK[key], KEYEVENTF_KEYUP)
+        sent = min(sent, _send(0, VK[key], KEYEVENTF_KEYUP))
     else:
-        _send(ord(key), 0, KEYEVENTF_UNICODE)
+        sent = _send(ord(key), 0, KEYEVENTF_UNICODE)
         time.sleep(0.05)
-        _send(ord(key), 0, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)
+        sent = min(sent, _send(ord(key), 0, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
     time.sleep(0.15)
+    return sent
 
 
-def type_text(text: str) -> None:
-    for character in text:
-        tap(character)
+def type_text(text: str) -> int:
+    return min([tap(character) for character in text] or [1])
 
 
 def focus(hwnd) -> None:
+    """Put a window in front, the way a person clicking on it would."""
     user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-    try:
+    user32.SetForegroundWindow(hwnd)
+    if user32.GetForegroundWindow() != hwnd:
+        # Windows refuses a background process the foreground; borrowing the
+        # target's input queue is the usual way round it.
+        target_thread = user32.GetWindowThreadProcessId(hwnd, None)
+        our_thread = kernel32.GetCurrentThreadId()
+        user32.AttachThreadInput(our_thread, target_thread, True)
         user32.SetForegroundWindow(hwnd)
+        user32.AttachThreadInput(our_thread, target_thread, False)
+    time.sleep(0.8)
+
+
+# --- running the app --------------------------------------------------------
+
+def kill_app(process) -> None:
+    """Kill the app and the child process a one-file build unpacks into."""
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                   capture_output=True, text=True)
+    try:
+        process.kill()
     except Exception:
         pass
-    time.sleep(0.6)
 
 
-# --- the individual checks --------------------------------------------------
+def log_tail(path: Path, lines: int = 14) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+    except Exception:
+        return "(no log)"
+    return " | ".join(text[-lines:])
+
+
+def start_app(exe: Path, start_minimized: bool):
+    config = Path(tempfile.mkdtemp()) / "config.json"
+    config.write_text(json.dumps({"start_minimized": start_minimized, "show_hud": False,
+                                  "theme": "light"}), encoding="utf-8")
+    log_path = config.with_name("app.log")
+    log = open(log_path, "w", encoding="utf-8")
+    process = subprocess.Popen([str(exe), "--config", str(config), "--verbose"],
+                               stdout=log, stderr=subprocess.STDOUT)
+    return process, log_path
+
+
+# --- the checks -------------------------------------------------------------
 
 def check_release_name(exe: Path) -> None:
-    version = subprocess.run([sys.executable, "-c", "import cursoriskey; print(cursoriskey.__version__)"],
-                             cwd=str(ROOT), capture_output=True, text=True,
-                             env={**os.environ, "PYTHONPATH": str(ROOT / "src")}).stdout.strip()
+    out = subprocess.run([sys.executable, "-c", "import cursoriskey; print(cursoriskey.__version__)"],
+                         cwd=str(ROOT), capture_output=True, text=True,
+                         env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
+    version = out.stdout.strip()
     expected = "CursorisKey-win-%s.exe" % version
     named = exe.with_name(expected)
     if named.exists():
         record("#8", "release file name", "PASS", "%s exists (%d bytes)" % (named.name, named.stat().st_size))
     else:
-        record("#8", "release file name", "FAIL", "expected %s next to %s" % (expected, exe.name))
+        record("#8", "release file name", "FAIL",
+               "expected %s next to %s (version read as %r)" % (expected, exe.name, version))
 
 
 def check_metadata(exe: Path) -> None:
@@ -169,31 +254,31 @@ def check_metadata(exe: Path) -> None:
     try:
         info = json.loads(out.stdout.strip() or "{}")
     except json.JSONDecodeError:
-        record("#16", "file properties", "FAIL", "could not read them: %s %s" % (out.stdout, out.stderr))
+        record("#16", "file properties", "FAIL", "could not read them: %s" % (out.stdout or out.stderr)[:200])
         return
-    filled = {key: value for key, value in info.items() if value}
     wanted = ["FileVersion", "ProductVersion", "ProductName", "CompanyName", "FileDescription"]
     missing = [key for key in wanted if not info.get(key)]
     if missing:
         record("#16", "file properties", "FAIL", "empty on the Details tab: %s" % ", ".join(missing))
     else:
         record("#16", "file properties", "PASS",
-               "FileVersion %s, ProductVersion %s, %s / %s" % (info["FileVersion"], info["ProductVersion"],
-                                                               info.get("CompanyName"), info.get("ProductName")))
+               "FileVersion %s, ProductVersion %s, %s / %s, %s"
+               % (info["FileVersion"], info["ProductVersion"], info.get("CompanyName"),
+                  info.get("ProductName"), info.get("FileDescription")))
 
 
 def check_not_packed(exe: Path) -> None:
     """UPX-packed binaries are the usual reason Defender shouts; we build without it."""
-    data = exe.read_bytes()[:4096]
-    packed = b"UPX0" in data or b"UPX1" in data
+    head = exe.read_bytes()[:8192]
+    packed = b"UPX0" in head or b"UPX1" in head
     record("#9", "not UPX packed", "FAIL" if packed else "PASS",
-           "UPX section names found" if packed else "no UPX sections in the header")
+           "UPX section names in the header" if packed else "no UPX sections in the header")
 
 
 def check_defender(exe: Path) -> None:
-    script = ROOT / "scripts" / "verify_av.ps1"
-    out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), str(exe)],
-                         capture_output=True, text=True, timeout=600)
+    out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                          str(ROOT / "scripts" / "verify_av.ps1"), str(exe)],
+                         capture_output=True, text=True, timeout=900)
     try:
         info = json.loads(out.stdout.strip().splitlines()[-1])
     except Exception:
@@ -207,147 +292,163 @@ def check_defender(exe: Path) -> None:
         record("#9", "Defender verdict", "FAIL", "Defender flagged the file: %s" % threats)
     else:
         record("#9", "Defender verdict", "PASS",
-               "scan exit %s, no threat for %s (%s)" % (info.get("scan_exit"), exe.name, info.get("note", "")))
+               "scan exit %s, no threat found for %s (%s)" % (info.get("scan_exit"), exe.name, info.get("note", "")))
 
 
-def start_app(exe: Path, start_minimized: bool):
-    config = Path(tempfile.mkdtemp()) / "config.json"
-    config.write_text(json.dumps({"start_minimized": start_minimized, "show_hud": False,
-                                  "theme": "light"}), encoding="utf-8")
-    log = open(config.with_name("app.log"), "w", encoding="utf-8")
-    process = subprocess.Popen([str(exe), "--config", str(config)], stdout=log, stderr=subprocess.STDOUT)
-    return process, config.with_name("app.log")
-
-
-def check_tray_and_window(exe: Path) -> None:
-    process, log = start_app(exe, start_minimized=True)
+def check_window(exe: Path) -> None:
+    """#15: the window is a normal taskbar window and comes back to the front."""
+    process, log = start_app(exe, start_minimized=False)
     try:
-        time.sleep(8)
-        if process.poll() is not None:
-            record("#11", "tray brings the window back", "FAIL", "the app exited during start-up; log: %s"
-                   % log.read_text(encoding="utf-8", errors="replace")[-600:])
-            return
-        hidden = find_windows("CursorisKey", process.pid)
-        visible_before = [hwnd for hwnd, _ in hidden if user32.IsWindowVisible(hwnd)]
-        tray = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                               str(ROOT / "scripts" / "verify_tray.ps1")], capture_output=True, text=True)
-        try:
-            info = json.loads(tray.stdout.strip().splitlines()[-1])
-        except Exception:
-            info = {"tray_found": False, "note": "the tray check printed nothing: %s" % tray.stderr.strip()[:200]}
-        if not info.get("tray_found"):
-            record("#11", "tray icon present", "SKIP", info.get("note", "not found"))
-            record("#11", "tray brings the window back", "SKIP", "no tray icon to click in this session")
-        else:
-            record("#11", "tray icon present", "PASS", "the shell shows a tray icon named CursorisKey")
-            time.sleep(3)
-            shown = [hwnd for hwnd, _ in find_windows("CursorisKey", process.pid) if user32.IsWindowVisible(hwnd)]
-            if info.get("tray_invoked") and shown:
-                foreground = user32.GetForegroundWindow()
-                record("#11", "tray brings the window back", "PASS",
-                       "hidden before (%d visible), visible after the click (%d), foreground match: %s"
-                       % (len(visible_before), len(shown), bool(shown) and foreground in shown))
-            else:
-                record("#11", "tray brings the window back", "FAIL",
-                       "clicked=%s visible windows after=%d" % (info.get("tray_invoked"), len(shown)))
-
-        # #15: the window itself, once it is up.
-        hwnd = wait_for_window("CursorisKey", process.pid, timeout=5)
+        hwnd = wait_for_window("CursorisKey", timeout=30)
         if hwnd is None:
-            record("#15", "window styles", "FAIL", "no window for the app process")
+            record("#15", "window styles", "FAIL", "the app started but opened no window. log: %s" % log_tail(log))
             return
         style = ex_style(hwnd)
         has_appwindow = bool(style & WS_EX_APPWINDOW)
         has_toolwindow = bool(style & WS_EX_TOOLWINDOW)
         visible = bool(user32.IsWindowVisible(hwnd))
-        state = "PASS" if (has_appwindow and not has_toolwindow and visible) else "FAIL"
-        record("#15", "window has a taskbar entry", state,
-               "WS_EX_APPWINDOW=%s WS_EX_TOOLWINDOW=%s visible=%s" % (has_appwindow, has_toolwindow, visible))
+        record("#15", "window has a taskbar entry",
+               "PASS" if (has_appwindow and not has_toolwindow and visible) else "FAIL",
+               "WS_EX_APPWINDOW=%s WS_EX_TOOLWINDOW=%s visible=%s title=%r"
+               % (has_appwindow, has_toolwindow, visible, window_title(hwnd)))
+
+        tray = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                               str(ROOT / "scripts" / "verify_tray.ps1")], capture_output=True, text=True)
+        try:
+            info = json.loads(tray.stdout.strip().splitlines()[-1])
+        except Exception:
+            info = {"taskbar_button": False}
         if info.get("taskbar_button"):
             record("#15", "taskbar button in the shell", "PASS", "the taskbar shows a CursorisKey button")
         else:
-            record("#15", "taskbar button in the shell", "SKIP", "this session has no taskbar to read")
+            record("#15", "taskbar button in the shell", "SKIP",
+                   "this session's taskbar shows no button for it (no shell, or it is hidden)")
 
-        # Bring another window in front, then raise the app: it must come back.
-        target = subprocess.Popen([sys.executable, str(ROOT / "tests" / "windows_key_target.py"),
-                                   str(Path(tempfile.mkdtemp()) / "keys.log")])
+        # Another window in front, then the app has to come back to the front.
+        keys = Path(tempfile.mkdtemp()) / "keys.log"
+        keys.write_text("", encoding="utf-8")
+        target = subprocess.Popen([sys.executable, str(ROOT / "tests" / "windows_key_target.py"), str(keys)])
         try:
-            other = wait_for_window("CursorisKey key target", target.pid, timeout=15)
+            other = wait_for_window("CursorisKey key target", timeout=20)
             if other is None:
                 record("#15", "window comes back to the front", "SKIP", "the other window never opened")
             else:
                 focus(other)
+                behind = user32.GetForegroundWindow() != hwnd
                 user32.ShowWindow(hwnd, 9)
-                user32.SetForegroundWindow(hwnd)
-                time.sleep(1.0)
+                focus(hwnd)
                 front = user32.GetForegroundWindow()
                 record("#15", "window comes back to the front",
-                       "PASS" if front == hwnd else "FAIL",
-                       "foreground is the app window: %s" % (front == hwnd))
+                       "PASS" if (behind and front == hwnd) else ("SKIP" if not behind else "FAIL"),
+                       "another window was in front=%s, app in front afterwards=%s (foreground title %r)"
+                       % (behind, front == hwnd, window_title(front)))
         finally:
             target.kill()
     finally:
-        process.kill()
+        kill_app(process)
+        print("app log: %s" % log_tail(log), flush=True)
+
+
+def check_tray(exe: Path) -> None:
+    """#11: with the window hidden, the tray icon brings it back."""
+    process, log = start_app(exe, start_minimized=True)
+    try:
+        time.sleep(8)
+        if process.poll() is not None:
+            record("#11", "tray brings the window back", "FAIL",
+                   "the app exited during start-up. log: %s" % log_tail(log))
+            return
+        before = visible_windows("CursorisKey")
+        tray = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                               str(ROOT / "scripts" / "verify_tray.ps1")], capture_output=True, text=True)
+        try:
+            info = json.loads(tray.stdout.strip().splitlines()[-1])
+        except Exception:
+            info = {"tray_found": False, "note": "the tray check printed nothing: %s"
+                    % (tray.stdout or tray.stderr).strip()[:200]}
+        if not info.get("tray_found"):
+            record("#11", "tray icon present", "SKIP", info.get("note", "not found"))
+            record("#11", "tray brings the window back", "SKIP",
+                   "no tray icon to click in this session. log: %s" % log_tail(log, 6))
+            return
+        record("#11", "tray icon present", "PASS", "the shell shows a tray icon named CursorisKey")
+        time.sleep(3)
+        after = visible_windows("CursorisKey")
+        if info.get("tray_invoked") and after:
+            front = user32.GetForegroundWindow()
+            record("#11", "tray brings the window back", "PASS",
+                   "hidden before (%d visible), visible after the click (%d), in front: %s"
+                   % (len(before), len(after), front in after))
+        else:
+            record("#11", "tray brings the window back", "FAIL",
+                   "clicked=%s, visible windows after=%d. log: %s"
+                   % (info.get("tray_invoked"), len(after), log_tail(log, 8)))
+    finally:
+        kill_app(process)
+        print("app log: %s" % log_tail(log), flush=True)
 
 
 def check_keyboard(exe: Path) -> None:
+    """#18: letters keep reaching a focused window while the app runs."""
     keys = Path(tempfile.mkdtemp()) / "keys.log"
     keys.write_text("", encoding="utf-8")
     target = subprocess.Popen([sys.executable, str(ROOT / "tests" / "windows_key_target.py"), str(keys)])
     process, log = start_app(exe, start_minimized=False)
     try:
-        hwnd_target = wait_for_window("CursorisKey key target", target.pid, timeout=20)
+        hwnd_target = wait_for_window("CursorisKey key target", timeout=20)
         if hwnd_target is None:
             record("#18", "keyboard while the app runs", "FAIL", "the key target window never opened")
             return
-        time.sleep(6)  # let the app install its keyboard hook
+        time.sleep(8)  # let the app install its keyboard hook
         focus(hwnd_target)
+        foreground = window_title(user32.GetForegroundWindow())
 
-        type_text("abc")
-        time.sleep(0.6)
+        sent = type_text("abc")
+        time.sleep(0.8)
         got = [line for line in keys.read_text(encoding="utf-8").split() if line]
         if "a" not in got:
-            record("#18", "keyboard while the app runs", "FAIL",
-                   "the window got %r before the mode was ever turned on" % (got,))
+            reason = ("SendInput reported %d, foreground was %r: this session cannot inject keys"
+                      % (sent, foreground)) if sent == 0 or "key target" not in foreground else \
+                     ("the window was in front but got %r" % (got,))
+            record("#18", "keyboard while the app runs", "SKIP" if sent == 0 else "FAIL", reason)
             return
 
-        # Turn the mode on, move with the arrows, and check typing still works.
+        # Turn the mode on: the arrows must move the pointer, the letters must
+        # still arrive, and after turning it off everything must work again.
         tap("f8")
-        time.sleep(1.0)
+        time.sleep(1.2)
         before = cursor_x()
         for _ in range(6):
             tap("right")
         time.sleep(0.8)
         after = cursor_x()
-        keys_before = set(keys.read_text(encoding="utf-8").split())
         type_text("xyz")
-        time.sleep(0.6)
-        keys_after = set(keys.read_text(encoding="utf-8").split())
-
-        tap("f8")  # back off
-        time.sleep(1.0)
+        time.sleep(0.8)
+        seen = set(keys.read_text(encoding="utf-8").split())
+        tap("f8")
+        time.sleep(1.2)
         type_text("qrs")
-        time.sleep(0.6)
+        time.sleep(0.8)
         final = set(keys.read_text(encoding="utf-8").split())
 
-        typed_in_mode = {"x", "y", "z"} <= keys_after
-        typed_after_mode = {"q", "r", "s"} <= final
         moved = after > before
-        if moved and typed_in_mode and typed_after_mode:
+        in_mode = {"x", "y", "z"} <= seen
+        after_mode = {"q", "r", "s"} <= final
+        if moved and in_mode and after_mode:
             record("#18", "keyboard while the app runs", "PASS",
-                   "pointer moved %d -> %d with the mode on, and letters still reached the window "
-                   "(in the mode: %s, after it: %s)" % (before, after, typed_in_mode, typed_after_mode))
+                   "pointer moved %d -> %d with the mode on; letters arrived in the mode (%s) and after it (%s)"
+                   % (before, after, in_mode, after_mode))
         else:
             record("#18", "keyboard while the app runs", "FAIL",
                    "pointer %d -> %d (moved=%s), letters in the mode=%s, letters after=%s, keys seen=%s"
-                   % (before, after, moved, typed_in_mode, typed_after_mode, sorted(final)))
-        if process.poll() is not None:
-            record("#18", "app still running", "FAIL", "the app exited: %s"
-                   % log.read_text(encoding="utf-8", errors="replace")[-400:])
-        else:
+                   % (before, after, moved, in_mode, after_mode, sorted(final)))
+        if process.poll() is None:
             record("#18", "app still running", "PASS", "the app was still up after the key sequence")
+        else:
+            record("#18", "app still running", "FAIL", "the app exited. log: %s" % log_tail(log))
     finally:
-        process.kill()
+        kill_app(process)
+        print("app log: %s" % log_tail(log), flush=True)
         target.kill()
 
 
@@ -360,11 +461,13 @@ def main() -> int:
         print("no such file: %s" % exe, file=sys.stderr)
         return 2
 
+    environment()
     check_release_name(exe)
     check_metadata(exe)
     check_not_packed(exe)
     check_defender(exe)
-    check_tray_and_window(exe)
+    check_window(exe)
+    check_tray(exe)
     check_keyboard(exe)
 
     print("\n== summary ==")
