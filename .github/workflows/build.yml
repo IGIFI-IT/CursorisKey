@@ -42,19 +42,35 @@ jobs:
         run: python scripts/set_version.py "${GITHUB_REF_NAME}"
       - name: Build
         run: python scripts/build_binary.py
+      - name: Name the files with their version
+        shell: bash
+        run: |
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "building $version"
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: cp dist/CursorisKey dist/CursorisKey-linux-x86_64
+        shell: bash
+        run: |
+          cp dist/CursorisKey "dist/CursorisKey-linux-${VERSION}"
+          cp dist/CursorisKey dist/CursorisKey-linux-x86_64
       - name: Package (Windows)
         if: runner.os == 'Windows'
-        run: Copy-Item dist\CursorisKey.exe dist\CursorisKey-windows-x86_64.exe
+        shell: bash
+        run: |
+          cp dist/CursorisKey.exe "dist/CursorisKey-win-${VERSION}.exe"
+          cp dist/CursorisKey.exe dist/CursorisKey-windows-x86_64.exe
       - name: Package (macOS)
         if: runner.os == 'macOS'
-        run: cd dist && zip -qry CursorisKey-macos.zip CursorisKey.app
+        shell: bash
+        run: |
+          cd dist
+          zip -qry "CursorisKey-macos-${VERSION}.zip" CursorisKey.app
+          zip -qry CursorisKey-macos.zip CursorisKey.app
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -71,6 +87,8 @@ jobs:
           merge-multiple: true
       - name: List the assets
         run: ls -la assets
+      - name: Write the checksums
+        run: cd assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: assets/*
