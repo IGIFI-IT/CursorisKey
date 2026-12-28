@@ -145,8 +145,11 @@ class Application:
             on_apply=self.apply_config,
             on_quit=self.stop_event.set,
             path=self.args.config or config_path(),
+            version=__version__,
         )
         ui_ok = False if self.args.no_window else self.ui.start()
+        if ui_ok and self.config.start_minimized:
+            self.ui.hide()
 
         if self.args.open_settings and ui_ok:
             self.ui.open_settings()

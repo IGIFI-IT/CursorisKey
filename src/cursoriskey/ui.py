@@ -1,51 +1,45 @@
-"""Tk windows: the small control window, the indicator and the settings form.
+"""The windows, following the project's Figma design.
 
-Tk runs on the main thread; the keyboard listener calls into this module from
-another thread, so everything that crosses that boundary goes through a queue
-that Tk drains on its own thread.
+Four screens, exactly as drawn: the main window (status pill, Start/Stop,
+activation shortcut, cursor speed, the arrow key hint), Settings, Help and
+About. The owner asked for one addition the design does not have: an Updates
+section in Settings, with the current version and a "Check for updates" button.
+
+Tk runs on the main thread, while the keyboard listener calls in from another
+thread, so everything that crosses that boundary goes through a queue that Tk
+drains on its own thread.
 """
 
 from __future__ import annotations
 
 import logging
 import queue
+import sys
 from typing import Callable, Optional
 
-from .config import Config, config_path, save
-from .keys import as_combo_list
+from . import __version__
+from .autostart import is_enabled as autostart_enabled, set_enabled as set_autostart
+from .config import Config, config_path, save, speed_for_level
+from .theme import ACCENT_ORDER, detect_dark, palette
+
+
+class _LazyWidgets:
+    """Tk is imported only when a window is actually opened."""
+
+    def __getattr__(self, name):
+        from . import widgets
+
+        return getattr(widgets, name)
+
+
+widgets = _LazyWidgets()
 
 LOGGER = logging.getLogger(__name__)
 
-TITLE = "CursorisKey"
-HINT = "arrows move · Space click · Shift+Space right click · Esc exit"
-
-NUMBER_FIELDS = (
-    ("speed", "Normal speed (px/s)"),
-    ("fine_speed", "Fine speed, Shift (px/s)"),
-    ("fast_speed", "Fast speed, Ctrl (px/s)"),
-    ("tick_hz", "Updates per second"),
-    ("acceleration_delay", "Acceleration delay (s)"),
-    ("acceleration_max_multiplier", "Acceleration limit (x)"),
-)
-
-TEXT_FIELDS = (
-    ("toggle_hotkey", "Shortcut that turns the mode on and off"),
-    ("quit_hotkey", "Shortcut that quits the app"),
-    ("exit_key", "Key that leaves the mode"),
-    ("left_click", "Left click keys (comma separated)"),
-    ("right_click", "Right click keys (comma separated)"),
-)
-
-CHECK_FIELDS = (
-    ("acceleration", "Speed up while an arrow is held"),
-    ("show_hud", "Show the on-screen indicator"),
-    ("suppress_keys", "Keep the arrow keys from reaching other apps"),
-)
+HINT_KEYS = ("←", "↑", "↓", "→")
 
 
 class Ui:
-    """The control window, the indicator and the settings window."""
-
     def __init__(
         self,
         config: Config,
@@ -53,22 +47,29 @@ class Ui:
         on_apply: Optional[Callable[[Config], None]] = None,
         on_quit: Optional[Callable[[], None]] = None,
         path=None,
+        version: str = __version__,
     ):
         self.config = config
-        self.path = path
         self.session = session
         self.on_apply = on_apply
         self.on_quit = on_quit
-        self._root = None
-        self._hud = None
-        self._hud_label = None
-        self._settings = None
-        self._hud_size = (200, 60)
-        self._status_var = None
-        self._hint_var = None
-        self._queue: "queue.Queue" = queue.Queue()
+        self.path = path
+        self.version = version
         self.available = False
+        self._root = None
+        self._queue: "queue.Queue" = queue.Queue()
         self._active = False
+        self._settings = None
+        self._help = None
+        self._about = None
+        self._capturing = False
+        self._colours = palette(config.theme, config.accent, detect_dark())
+        self._pill = None
+        self._start_button = None
+        self._stop_button = None
+        self._shortcut_chip = None
+        self._indicator = None
+        self._indicator_size = (240, 56)
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> bool:
@@ -85,25 +86,20 @@ class Ui:
 
         self._tk = tk
         self._root = root
-        root.title(TITLE)
-        root.geometry("380x200+60+60")
-        root.resizable(False, False)
-        root.protocol("WM_DELETE_WINDOW", self.hide)
-        root.configure(padx=16, pady=14)
-
-        self._status_var = tk.StringVar(value=self._status_text())
-        self._hint_var = tk.StringVar(value=self._hint_text())
-
-        tk.Label(root, textvariable=self._status_var, font=("Helvetica", 15, "bold")).pack(anchor="w")
-        tk.Label(root, textvariable=self._hint_var, justify="left", fg="#444").pack(anchor="w", pady=(6, 12))
-
-        buttons = tk.Frame(root)
-        buttons.pack(fill="x")
-        tk.Button(buttons, text="Turn on / off", command=self.toggle_mode, width=14).pack(side="left")
-        tk.Button(buttons, text="Settings", command=self.open_settings, width=10).pack(side="left", padx=6)
-        tk.Button(buttons, text="Quit", command=self.quit, width=8).pack(side="right")
-
-        self._build_hud()
+        root.title("CursorisKey")
+        try:
+            root.overrideredirect(True)  # the design has its own header
+        except Exception:
+            pass
+        root.configure(bg=self._colours["window"])
+        self._build_main(root)
+        root.update_idletasks()
+        width = 420
+        height = max(340, root.winfo_reqheight())
+        x = max(0, (root.winfo_screenwidth() - width) // 2)
+        y = max(0, (root.winfo_screenheight() - height) // 2 - 40)
+        root.geometry("%dx%d+%d+%d" % (width, height, x, y))
+        self._build_indicator(root)
         self.available = True
         root.after(50, self._drain)
         return True
@@ -129,14 +125,20 @@ class Ui:
             except Exception:
                 pass
 
-    def hide(self) -> None:
-        if self._root is not None:
-            self._root.withdraw()
-
     def show(self) -> None:
         if self._root is not None:
             self._root.deiconify()
             self._root.lift()
+
+    def hide(self) -> None:
+        if self._root is not None:
+            self._root.withdraw()
+
+    def quit(self) -> None:
+        if self.on_quit is not None:
+            self.on_quit()
+        else:
+            self.stop()
 
     # -- called from other threads ----------------------------------------
     def set_active(self, active: bool) -> None:
@@ -148,50 +150,203 @@ class Ui:
     def toggle_mode(self) -> None:
         self._queue.put(("toggle", None))
 
-    def quit(self) -> None:
-        if self.on_quit is not None:
-            self.on_quit()
-        else:
-            self.stop()
-
-    # -- internals ---------------------------------------------------------
-    def _status_text(self) -> str:
-        return "Cursor mode: ON" if self._active else "Cursor mode: off"
-
-    def _hint_text(self) -> str:
-        return "Toggle with %s\nQuit with %s" % (self.config.toggle_hotkey, self.config.quit_hotkey)
-
-    def _build_hud(self) -> None:
+    # -- the main window ---------------------------------------------------
+    def _build_main(self, root) -> None:
         tk = self._tk
-        hud = tk.Toplevel(self._root)
-        hud.overrideredirect(True)
-        try:
-            hud.attributes("-topmost", True)
-        except Exception:
-            pass
-        try:
-            hud.attributes("-alpha", 0.88)
-        except Exception:
-            pass
-        hud.configure(bg="#111111")
-        frame = tk.Frame(hud, bg="#111111", padx=14, pady=8)
-        frame.pack()
-        self._hud_label = tk.Label(
-            frame, text="Cursor mode ON", fg="#ffffff", bg="#111111", font=("Helvetica", 13, "bold")
-        )
-        self._hud_label.pack()
-        tk.Label(frame, text=HINT, fg="#b9b9b9", bg="#111111", font=("Helvetica", 9)).pack()
-        hud.update_idletasks()
-        self._hud_size = (hud.winfo_reqwidth(), hud.winfo_reqheight())
-        hud.withdraw()
-        self._hud = hud
+        colours = self._colours
+        frame = tk.Frame(root, bg=colours["window"], padx=0, pady=0)
+        frame.pack(fill="both", expand=True)
+        frame.configure(highlightthickness=1, highlightbackground=colours["border"])
 
+        widgets.Header(frame, root, colours, "CursorisKey", on_close=self.hide, on_minimise=self.hide).pack(fill="x")
+
+        body = tk.Frame(frame, bg=colours["window"], padx=16, pady=14)
+        body.pack(fill="both", expand=True)
+
+        card = tk.Frame(body, bg=colours["card"], padx=14, pady=12,
+                        highlightthickness=1, highlightbackground=colours["border"])
+        card.pack(fill="x")
+        top = tk.Frame(card, bg=colours["card"])
+        top.pack(fill="x")
+        tk.Label(top, text="Cursor control", bg=colours["card"], fg=colours["text"],
+                 font=("Helvetica", 11, "bold")).pack(side="left")
+        self._pill = widgets.Pill(top, colours)
+        self._pill.pack(side="right")
+
+        buttons = tk.Frame(card, bg=colours["card"])
+        buttons.pack(fill="x", pady=(10, 0))
+        self._start_button = widgets.FlatButton(buttons, colours, "▶  Start", self._start, primary=True)
+        self._start_button.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self._stop_button = widgets.FlatButton(buttons, colours, "■  Stop", self._stop)
+        self._stop_button.pack(side="left", fill="x", expand=True, padx=(6, 0))
+
+        shortcut = tk.Frame(body, bg=colours["window"])
+        shortcut.pack(fill="x", pady=(14, 0))
+        tk.Label(shortcut, text="Activation shortcut", bg=colours["window"], fg=colours["text"],
+                 font=("Helvetica", 10)).pack(side="left")
+        widgets.FlatButton(shortcut, colours, "Change", self._capture_shortcut, width=7).pack(side="right")
+        self._shortcut_chip = widgets.Chip(shortcut, colours, _pretty_combo(self.config.toggle_hotkey), width=8)
+        self._shortcut_chip.pack(side="right", padx=(0, 8))
+
+        speed = tk.Frame(body, bg=colours["window"])
+        speed.pack(fill="x", pady=(12, 0))
+        tk.Label(speed, text="Cursor speed", bg=colours["window"], fg=colours["text"],
+                 font=("Helvetica", 10)).pack(side="left")
+        self._speed = widgets.Slider(speed, colours, self.config.speed_level)
+        self._speed.pack(side="right", fill="x", expand=True, padx=(12, 0))
+
+        hint = tk.Frame(body, bg=colours["window"])
+        hint.pack(fill="x", pady=(12, 0))
+        tk.Label(hint, text="Move with the arrow keys", bg=colours["window"], fg=colours["muted"],
+                 font=("Helvetica", 9)).pack(side="left")
+        for arrow in reversed(HINT_KEYS):
+            widgets.Chip(hint, colours, arrow, width=2).pack(side="right", padx=2)
+
+        footer = tk.Frame(frame, bg=colours["header"], padx=16, pady=10)
+        footer.pack(fill="x", side="bottom")
+        widgets.FlatButton(footer, colours, "?  Help", self._open_help).pack(side="right", padx=(8, 0))
+        widgets.FlatButton(footer, colours, "⚙  Settings", self._open_settings).pack(side="right")
+
+        self._apply_state(False)
+
+    def _build_indicator(self, root) -> None:
+        """A small always-on-top strip, shown while the mode is on.
+
+        The design has no indicator; this is the switch from version 0.1 that
+        says the mode is on when the main window is out of sight. It can be
+        turned off with "show_hud": false.
+        """
+        tk = self._tk
+        colours = self._colours
+        window = tk.Toplevel(root)
+        try:
+            window.overrideredirect(True)
+            window.attributes("-topmost", True)
+            window.attributes("-alpha", 0.9)
+        except Exception:
+            pass
+        window.configure(bg=colours["pill_on_bg"])
+        label = tk.Label(window, text="●  Cursor mode on", bg=colours["pill_on_bg"],
+                         fg=colours["pill_on_fg"], font=("Helvetica", 11, "bold"), padx=16, pady=10)
+        label.pack()
+        window.update_idletasks()
+        self._indicator_size = (window.winfo_reqwidth(), window.winfo_reqheight())
+        window.withdraw()
+        self._indicator = window
+
+    def _show_indicator(self, active: bool) -> None:
+        window = self._indicator
+        if window is None:
+            return
+        try:
+            if active and self.config.show_hud:
+                width, height = self._indicator_size
+                x = max(0, (window.winfo_screenwidth() - width) // 2)
+                y = max(0, window.winfo_screenheight() - height - 80)
+                window.geometry("%dx%d+%d+%d" % (width, height, x, y))
+                window.deiconify()
+                window.attributes("-topmost", True)
+            else:
+                window.withdraw()
+        except Exception:  # pragma: no cover - window closing
+            pass
+
+    def _start(self) -> None:
+        self.session.set_active(True)
+
+    def _stop(self) -> None:
+        self.session.set_active(False)
+
+    def _capture_shortcut(self) -> None:
+        if self._root is None:
+            return
+        self._capturing = True
+        self._shortcut_chip.configure(text="Press a key…")
+        self._root.bind("<Key>", self._captured_key)
+
+    def _captured_key(self, event) -> None:
+        from .keys import normalize
+
+        if not self._capturing:
+            return
+        name = normalize(getattr(event, "keysym", "") or "")
+        if not name:
+            return
+        self._capturing = False
+        if self._root is not None:
+            self._root.unbind("<Key>")
+        self._shortcut_chip.configure(text=_pretty_combo(name))
+        self.config, _ = Config.from_dict(
+            {**self.config.to_dict(), "toggle_hotkey": name}, platform=sys.platform
+        )
+        self._save(self.config, [])
+
+    def _open_settings(self) -> None:
+        if self._root is None:
+            return
+        if self._settings is not None:
+            try:
+                self._settings.window.lift()
+                return
+            except Exception:
+                self._settings = None
+        self._settings = SettingsWindow(self._root, self.config, self._save, self._colours, self.version)
+        self._settings.window.protocol("WM_DELETE_WINDOW", self._close_settings)
+
+    def _close_settings(self) -> None:
+        if self._settings is not None:
+            try:
+                self._settings.window.destroy()
+            except Exception:
+                pass
+        self._settings = None
+
+    def _open_help(self) -> None:
+        if self._root is None:
+            return
+        if self._help is not None:
+            try:
+                self._help.window.lift()
+                return
+            except Exception:
+                self._help = None
+        self._help = HelpWindow(self._root, self.config, self._colours, self._open_about)
+
+    def _open_about(self) -> None:
+        if self._root is None:
+            return
+        if self._about is not None:
+            try:
+                self._about.window.lift()
+                return
+            except Exception:
+                self._about = None
+        self._about = AboutWindow(self._root, self._colours, self.version)
+
+    def _save(self, config: Config, warnings) -> None:
+        self.config = config
+        notes = list(warnings or [])
+        try:
+            save(config, self.path or config_path())
+        except OSError as exc:
+            notes.append("could not write the config file: %s" % (exc,))
+        ok, message = set_autostart(bool(config.launch_at_login))
+        if not ok:
+            notes.append("start at sign-in: %s" % message)
+        self._shortcut_chip.configure(text=_pretty_combo(config.toggle_hotkey))
+        self._speed.set(config.speed_level)
+        if self.on_apply is not None:
+            self.on_apply(config)
+        if notes:
+            LOGGER.warning("settings saved with notes: %s", "; ".join(notes))
+
+    # -- queue from other threads -----------------------------------------
     def _drain(self) -> None:
         try:
             while True:
                 kind, value = self._queue.get_nowait()
                 if kind == "active":
-                    self._apply_active(value)
+                    self._apply_state(bool(value))
                 elif kind == "settings":
                     self._open_settings()
                 elif kind == "toggle":
@@ -206,139 +361,210 @@ class Ui:
             except Exception:
                 pass
 
-    def _apply_active(self, active: bool) -> None:
+    def _apply_state(self, active: bool) -> None:
         self._active = bool(active)
-        if self._status_var is not None:
-            self._status_var.set(self._status_text())
-        if self._hud is None:
-            return
-        try:
-            if active and self.config.show_hud:
-                width, height = self._hud_size
-                screen_w = self._hud.winfo_screenwidth()
-                screen_h = self._hud.winfo_screenheight()
-                x = max(0, (screen_w - width) // 2)
-                y = max(0, screen_h - height - 80)
-                self._hud.geometry("%dx%d+%d+%d" % (width, height, x, y))
-                self._hud.deiconify()
-                self._hud.attributes("-topmost", True)
-            else:
-                self._hud.withdraw()
-        except Exception:  # pragma: no cover - window closing
-            pass
-
-    def _open_settings(self) -> None:
-        if self._root is None:
-            return
-        if self._settings is not None:
-            try:
-                self._settings.lift()
-                return
-            except Exception:
-                self._settings = None
-        self._settings = SettingsWindow(self._root, self.config, self._save_settings)
-
-    def _save_settings(self, config: Config, warnings) -> None:
-        self.config = config
-        try:
-            save(config, self.path)
-        except OSError as exc:
-            warnings = list(warnings) + ["could not write the config file: %s" % (exc,)]
-        if self.on_apply is not None:
-            self.on_apply(config)
-        if self._hint_var is not None:
-            self._hint_var.set(self._hint_text())
-        self._apply_active(self._active)
-        if warnings:
-            LOGGER.warning("settings saved with notes: %s", "; ".join(warnings))
-
-    def settings_closed(self) -> None:
-        self._settings = None
+        if self._pill is not None:
+            self._pill.set(self._active)
+        if self._start_button is not None:
+            self._start_button.configure(state="disabled" if self._active else "normal")
+        if self._stop_button is not None:
+            self._stop_button.configure(state="normal" if self._active else "disabled")
+        self._show_indicator(self._active)
 
 
-class SettingsWindow:
-    """A small form over the config fields; Save validates and applies."""
+class _Window:
+    """Shared frame for the three dialogs: header, body, footer."""
 
-    def __init__(self, master, config: Config, on_save):
+    def __init__(self, master, colours, title: str, width: int, height: int, on_close):
         import tkinter as tk
 
         self._tk = tk
+        self.colours = colours
+        self.window = tk.Toplevel(master)
+        self.window.title(title)
+        self.window.configure(bg=colours["window"])
+        self.window.resizable(False, False)
+        try:
+            self.window.overrideredirect(True)
+        except Exception:
+            pass
+        try:
+            screen_w = self.window.winfo_screenwidth()
+            screen_h = self.window.winfo_screenheight()
+        except Exception:
+            screen_w, screen_h = 1280, 800
+        self.window.geometry(
+            "%dx%d+%d+%d" % (width, height, max(0, (screen_w - width) // 2), max(0, (screen_h - height) // 2))
+        )
+        self.window.transient(master)
+        self.window.protocol("WM_DELETE_WINDOW", on_close)
+        self._close = on_close
+
+        outer = tk.Frame(self.window, bg=colours["window"], highlightthickness=1,
+                         highlightbackground=colours["border"])
+        outer.pack(fill="both", expand=True)
+        header = tk.Frame(outer, bg=colours["header"])
+        header.pack(fill="x")
+        tk.Label(header, text=title, bg=colours["header"], fg=colours["text"],
+                 font=("Helvetica", 10, "bold")).pack(side="left", padx=14, pady=9)
+        tk.Button(header, text="✕", command=on_close, bd=0, relief="flat", bg=colours["header"],
+                  fg=colours["muted"], activebackground=colours["header"], font=("Helvetica", 11),
+                  cursor="hand2", padx=10).pack(side="right")
+        self.body = tk.Frame(outer, bg=colours["card"], padx=16, pady=14)
+        self.body.pack(fill="both", expand=True)
+        self.footer = tk.Frame(outer, bg=colours["header"], padx=14, pady=10)
+        self.footer.pack(fill="x", side="bottom")
+        self._drag = (0, 0)
+        header.bind("<ButtonPress-1>", self._start_drag)
+        header.bind("<B1-Motion>", self._drag_to)
+
+    def _start_drag(self, event):
+        self._drag = (event.x_root - self.window.winfo_x(), event.y_root - self.window.winfo_y())
+
+    def _drag_to(self, event):
+        self.window.geometry("+%d+%d" % (event.x_root - self._drag[0], event.y_root - self._drag[1]))
+
+
+class SettingsWindow(_Window):
+    def __init__(self, master, config: Config, on_save, colours, version: str):
+        super().__init__(master, colours, "Settings", 440, 620, self.close)
+        tk = self._tk
+        body = self.body
         self.config = config
         self.on_save = on_save
-        self.window = tk.Toplevel(master)
-        self.window.title("CursorisKey settings")
-        self.window.geometry("+440+60")
-        self.window.resizable(False, False)
-        self.window.transient(master)
-        self.vars = {}
-        self.checks = {}
+        self.version = version
+        self._new_shortcut = None
+        self._pending = None
 
-        body = tk.Frame(self.window, padx=16, pady=14)
-        body.pack(fill="both", expand=True)
+        body.columnconfigure(1, weight=1)
         row = 0
-        for key, label in TEXT_FIELDS:
-            value = getattr(config, key)
-            if isinstance(value, tuple):
-                value = ", ".join(value)
-            tk.Label(body, text=label, anchor="w").grid(row=row, column=0, sticky="w", pady=3)
-            var = tk.StringVar(value=str(value))
-            tk.Entry(body, textvariable=var, width=34).grid(row=row, column=1, sticky="w", padx=(12, 0))
-            self.vars[key] = var
-            row += 1
-        for key, label in NUMBER_FIELDS:
-            tk.Label(body, text=label, anchor="w").grid(row=row, column=0, sticky="w", pady=3)
-            var = tk.StringVar(value=str(getattr(config, key)))
-            tk.Entry(body, textvariable=var, width=12).grid(row=row, column=1, sticky="w", padx=(12, 0))
-            self.vars[key] = var
-            row += 1
-        for key, label in CHECK_FIELDS:
-            var = tk.BooleanVar(value=bool(getattr(config, key)))
-            tk.Checkbutton(body, text=label, variable=var, anchor="w").grid(
-                row=row, column=0, columnspan=2, sticky="w", pady=2
-            )
-            self.checks[key] = var
+
+        def section(text: str) -> None:
+            nonlocal row
+            tk.Label(body, text=text, bg=colours["card"], fg=colours["muted"],
+                     font=("Helvetica", 9)).grid(row=row, column=0, columnspan=2, sticky="w",
+                                                 pady=(12 if row else 2, 4))
             row += 1
 
-        self.status = tk.StringVar(value="")
-        tk.Label(body, textvariable=self.status, fg="#8a3b12", wraplength=380, justify="left").grid(
-            row=row, column=0, columnspan=2, sticky="w", pady=(8, 0)
-        )
+        def label(text: str) -> None:
+            nonlocal row
+            tk.Label(body, text=text, bg=colours["card"], fg=colours["text"],
+                     font=("Helvetica", 10)).grid(row=row, column=0, sticky="w", pady=4)
+
+        def right(widget) -> None:
+            nonlocal row
+            widget.grid(row=row, column=1, sticky="e", pady=4)
+            row += 1
+
+        section("Cursor control")
+        label("Activation shortcut")
+        line = tk.Frame(body, bg=colours["card"])
+        self._chip = widgets.Chip(line, colours, _pretty_combo(config.toggle_hotkey), width=8)
+        self._chip.pack(side="left")
+        widgets.FlatButton(line, colours, "Change", self._capture, width=7).pack(side="left", padx=(8, 0))
+        right(line)
+
+        label("Cursor speed")
+        self._slider = widgets.Slider(body, colours, config.speed_level)
+        right(self._slider)
+
+        section("Startup")
+        label("Launch at sign-in")
+        self._autostart = widgets.Toggle(body, colours, autostart_enabled())
+        right(self._autostart)
+
+        label("Start minimized")
+        self._minimized = widgets.Toggle(body, colours, config.start_minimized)
+        right(self._minimized)
+
+        section("Appearance")
+        label("Theme")
+        self._theme = widgets.Segmented(body, colours, ("light", "dark", "system"), config.theme)
+        right(self._theme)
+
+        label("Accent color")
+        self._accent = widgets.Swatches(body, colours, config.accent, ACCENT_ORDER)
+        right(self._accent)
+
+        section("Updates")
+        tk.Label(body, text="Current version %s" % version, bg=colours["card"], fg=colours["text"],
+                 font=("Helvetica", 10)).grid(row=row, column=0, columnspan=2, sticky="w")
         row += 1
-        actions = tk.Frame(body)
-        actions.grid(row=row, column=0, columnspan=2, sticky="e", pady=(10, 0))
-        tk.Button(actions, text="Cancel", command=self.close, width=9).pack(side="right")
-        tk.Button(actions, text="Save", command=self.save, width=9).pack(side="right", padx=6)
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
+        self._update_status = tk.Label(body, text="", bg=colours["card"], fg=colours["muted"],
+                                       font=("Helvetica", 9), wraplength=380, justify="left")
+        self._update_status.grid(row=row, column=0, columnspan=2, sticky="w", pady=(2, 6))
+        row += 1
+        update_buttons = tk.Frame(body, bg=colours["card"])
+        update_buttons.grid(row=row, column=0, columnspan=2, sticky="w")
+        row += 1
+        widgets.FlatButton(update_buttons, colours, "Check for updates", self._check_updates).pack(side="left")
+        self._install_button = widgets.FlatButton(update_buttons, colours, "Download and install",
+                                                  self._install_update, primary=True)
 
-    def _collect(self) -> dict:
-        data = {}
-        for key, var in self.vars.items():
-            text = var.get().strip()
-            if key in ("left_click", "right_click"):
-                data[key] = [part.strip() for part in text.split(",") if part.strip()]
-            elif key in ("speed", "fine_speed", "fast_speed", "acceleration_delay", "acceleration_max_multiplier"):
-                try:
-                    data[key] = float(text)
-                except ValueError:
-                    data[key] = text  # let the config validator reject it
-            elif key == "tick_hz":
-                try:
-                    data[key] = int(float(text))
-                except ValueError:
-                    data[key] = text
-            else:
-                data[key] = text
-        for key, var in self.checks.items():
-            data[key] = bool(var.get())
-        return data
+        widgets.FlatButton(self.footer, colours, "Save", self.save, primary=True).pack(side="right")
+        widgets.FlatButton(self.footer, colours, "Cancel", self.close).pack(side="right", padx=(0, 8))
+
+    def _capture(self) -> None:
+        self._chip.configure(text="Press a key...")
+        self.window.bind("<Key>", self._captured)
+
+    def _captured(self, event) -> None:
+        from .keys import normalize
+
+        name = normalize(getattr(event, "keysym", "") or "")
+        if not name:
+            return
+        self.window.unbind("<Key>")
+        self._chip.configure(text=_pretty_combo(name))
+        self._new_shortcut = name
+
+    def _check_updates(self) -> None:
+        from . import updater
+
+        self._update_status.configure(text="Checking...")
+        try:
+            info = updater.check(self.version)
+        except updater.UpdateError as exc:
+            self._update_status.configure(text=str(exc))
+            return
+        if info is None:
+            self._update_status.configure(text="You have the newest version.")
+            self._install_button.pack_forget()
+            return
+        size = ("%.1f MB" % (info.size / 1048576.0)) if info.size else "unknown size"
+        self._update_status.configure(text="Version %s is available (%s)." % (info.version, size))
+        self._pending = info
+        self._install_button.pack(side="left", padx=(8, 0))
+
+    def _install_update(self) -> None:
+        from . import updater
+
+        if self._pending is None:
+            return
+        self._update_status.configure(text="Downloading...")
+        try:
+            path = updater.download(self._pending)
+            message = updater.apply_update(path)
+        except updater.UpdateError as exc:
+            self._update_status.configure(text=str(exc))
+            return
+        self._update_status.configure(text=message)
+        self._install_button.pack_forget()
 
     def save(self) -> None:
-        data = self._collect()
-        config, warnings = Config.from_dict(data)
-        if warnings:
-            self.status.set("; ".join(warnings))
-        else:
-            self.status.set("")
+        data = self.config.to_dict()
+        data.update(
+            {
+                "speed_level": self._slider.get(),
+                "theme": self._theme.value,
+                "accent": self._accent.value,
+                "launch_at_login": self._autostart.value,
+                "start_minimized": self._minimized.value,
+            }
+        )
+        if self._new_shortcut:
+            data["toggle_hotkey"] = self._new_shortcut
+        config, warnings = Config.from_dict(data, platform=sys.platform)
         self.on_save(config, warnings)
         self.close()
 
@@ -347,20 +573,102 @@ class SettingsWindow:
             self.window.destroy()
         except Exception:
             pass
-        callback = getattr(self.on_save, "__self__", None)
-        ui = callback if isinstance(callback, Ui) else None
-        if ui is not None:
-            ui.settings_closed()
+        parent = getattr(self.on_save, "__self__", None)
+        if isinstance(parent, Ui):
+            parent._settings = None
 
 
-def describe(config: Config) -> str:  # pragma: no cover - debugging helper
-    return "toggle=%s speeds=%s/%s/%s" % (
-        config.toggle_hotkey,
-        config.speed,
-        config.fine_speed,
-        config.fast_speed,
-    )
+class HelpWindow(_Window):
+    def __init__(self, master, config: Config, colours, on_about):
+        super().__init__(master, colours, "Help", 440, 400, self.close)
+        tk = self._tk
+        body = self.body
+        shortcut = _pretty_combo(config.toggle_hotkey)
+        entries = (
+            (
+                "How do I start or stop cursor control?",
+                "Click Start or press %s, then use the arrow keys to move the pointer. "
+                "Click Stop or press %s again." % (shortcut, shortcut),
+            ),
+            (
+                "How do I change the shortcut?",
+                "Click Change next to Activation shortcut and press the new key combination.",
+            ),
+            (
+                "How do I adjust cursor speed?",
+                "Drag the Cursor speed slider left to slow down or right to speed up.",
+            ),
+        )
+        for index, (question, answer) in enumerate(entries):
+            tk.Label(body, text=question, bg=colours["card"], fg=colours["text"],
+                     font=("Helvetica", 10, "bold"), wraplength=390, justify="left").pack(anchor="w", pady=(0 if index == 0 else 10, 2))
+            tk.Label(body, text=answer, bg=colours["card"], fg=colours["muted"],
+                     font=("Helvetica", 9), wraplength=390, justify="left").pack(anchor="w")
+
+        link = tk.Label(self.footer, text="About CursorisKey", bg=colours["header"], fg=colours["accent"],
+                        font=("Helvetica", 9), cursor="hand2")
+        link.pack(side="left")
+        link.bind("<Button-1>", lambda _event: on_about())
+        widgets.FlatButton(self.footer, colours, "Close", self.close).pack(side="right")
+
+    def close(self) -> None:
+        try:
+            self.window.destroy()
+        except Exception:
+            pass
 
 
-def click_keys(config: Config):
-    return as_combo_list(config.left_click) + as_combo_list(config.right_click)
+class AboutWindow(_Window):
+    def __init__(self, master, colours, version: str):
+        super().__init__(master, colours, "About CursorisKey", 420, 340, self.close)
+        tk = self._tk
+        body = self.body
+        tk.Label(body, text="CursorisKey", bg=colours["card"], fg=colours["text"],
+                 font=("Helvetica", 18, "bold")).pack(anchor="w", pady=(0, 10))
+        rows = (
+            ("Created by", "IGIFI-IT"),
+            ("Company", "IGIFI IT"),
+            ("Current version", version),
+            ("Created", "December 2026"),
+            ("Last updated", _last_updated()),
+            ("GitHub project link", "https://github.com/IGIFI-IT/CursorisKey"),
+        )
+        for label, value in rows:
+            line = tk.Frame(body, bg=colours["card"])
+            line.pack(fill="x", pady=3)
+            tk.Label(line, text=label, bg=colours["card"], fg=colours["muted"], width=18,
+                     anchor="w", font=("Helvetica", 9)).pack(side="left")
+            colour = colours["accent"] if value.startswith("http") else colours["text"]
+            tk.Label(line, text=value, bg=colours["card"], fg=colour, anchor="w",
+                     font=("Helvetica", 9)).pack(side="left")
+        widgets.FlatButton(self.footer, colours, "Close", self.close).pack(side="right")
+
+    def close(self) -> None:
+        try:
+            self.window.destroy()
+        except Exception:
+            pass
+
+
+def _pretty_combo(combo: str) -> str:
+    """Show "f8" as "F8" and "ctrl+alt+space" as "Ctrl+Alt+Space"."""
+    parts = []
+    for piece in str(combo).replace(" ", "").split("+"):
+        name = piece.strip("<>")
+        if not name:
+            continue
+        if len(name) == 1:
+            parts.append(name.upper())
+        elif name.lower() in ("ctrl", "alt", "shift", "cmd"):
+            parts.append({"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "cmd": "Cmd"}[name.lower()])
+        else:
+            parts.append(name.capitalize())
+    return "+".join(parts) or "—"
+
+
+def _last_updated() -> str:
+    return "December 2026"
+
+
+def speed_for(level: int) -> float:
+    return speed_for_level(level)

@@ -50,7 +50,7 @@ kill -0 "$APP_PID" 2>/dev/null || fail "the app exited during start-up"
 wait_ready || fail "the app never said it was running"
 sleep 0.5
 
-xdotool key ctrl+alt+space
+xdotool key F8
 sleep 0.3
 xdotool keydown Right
 sleep 0.6
@@ -72,7 +72,7 @@ read -r x3 y3 <<<"$(pointer)"
 echo "after Escape and holding Right again: $x3,$y3"
 [ "$x3" = "$x2" ] || fail "the cursor kept moving after Escape ($x2 -> $x3)"
 
-xdotool key ctrl+alt+space
+xdotool key F8
 sleep 0.3
 "$PYTHON" "$ROOT/tests/x11_click_watch.py" 5 >/tmp/cursoriskey-click.txt 2>&1 &
 WATCH_PID=$!

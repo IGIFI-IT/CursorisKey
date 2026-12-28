@@ -60,7 +60,7 @@ wait_for_key Right || fail "the test window did not receive Right while the mode
 echo "mode off: the window received Right"
 
 x0="$(pointer)"
-xdotool key ctrl+alt+space; sleep 0.4
+xdotool key F8; sleep 0.4
 xdotool keydown Right; sleep 0.5; xdotool keyup Right; sleep 0.3
 x1="$(pointer)"
 [ "$x1" -gt "$x0" ] || fail "the pointer did not move while the mode was on ($x0 -> $x1)"

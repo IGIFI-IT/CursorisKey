@@ -16,7 +16,7 @@ def test_direction_vector():
 
 def test_speeds_follow_the_modifiers():
     calculator = StepCalculator(default_config())
-    assert calculator.speed({"right"})[0] == pytest.approx(240.0)
+    assert calculator.speed({"right"})[0] == pytest.approx(300.0)
     assert calculator.speed({"right", "shift"})[0] == pytest.approx(60.0)
     assert calculator.speed({"right", "ctrl"})[0] == pytest.approx(900.0)
 
@@ -25,18 +25,18 @@ def test_diagonal_is_not_faster():
     calculator = StepCalculator(default_config())
     speed, dx, dy = calculator.speed({"right", "down"})
     assert (dx, dy) == (1, 1)
-    assert speed == pytest.approx(240.0 * DIAGONAL_SCALE)
+    assert speed == pytest.approx(300.0 * DIAGONAL_SCALE)
     total = math.hypot(speed, speed)
-    assert total == pytest.approx(240.0)
+    assert total == pytest.approx(300.0)
 
 
 def test_acceleration_ramps_after_the_delay_and_is_capped():
     calculator = StepCalculator(default_config())
-    assert calculator.speed({"right"}, held_seconds=0.0)[0] == pytest.approx(240.0)
-    assert calculator.speed({"right"}, held_seconds=0.35)[0] == pytest.approx(240.0)
+    assert calculator.speed({"right"}, held_seconds=0.0)[0] == pytest.approx(300.0)
+    assert calculator.speed({"right"}, held_seconds=0.35)[0] == pytest.approx(300.0)
     # ramp = (4 - 1) / 1.5 = 2 per second after the delay
-    assert calculator.speed({"right"}, held_seconds=0.85)[0] == pytest.approx(480.0)
-    assert calculator.speed({"right"}, held_seconds=10.0)[0] == pytest.approx(960.0)
+    assert calculator.speed({"right"}, held_seconds=0.85)[0] == pytest.approx(600.0)
+    assert calculator.speed({"right"}, held_seconds=10.0)[0] == pytest.approx(1200.0)
 
 
 def test_acceleration_is_off_with_a_modifier_or_in_the_config():
@@ -45,7 +45,7 @@ def test_acceleration_is_off_with_a_modifier_or_in_the_config():
     assert calculator.speed({"right", "ctrl"}, held_seconds=5.0)[0] == pytest.approx(900.0)
 
     plain = StepCalculator(default_config(acceleration=False))
-    assert plain.speed({"right"}, held_seconds=5.0)[0] == pytest.approx(240.0)
+    assert plain.speed({"right"}, held_seconds=5.0)[0] == pytest.approx(300.0)
 
 
 def test_no_direction_means_no_speed():

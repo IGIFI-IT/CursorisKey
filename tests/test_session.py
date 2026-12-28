@@ -18,29 +18,21 @@ def test_the_hotkey_turns_the_mode_on_and_off():
     changes = []
     session.on_mode_change = changes.append
 
-    session.press("ctrl")
-    session.press("alt")
-    session.press("space")
+    session.press("f8")
     assert session.active is True
     assert changes == [True]
 
-    for key in ("space", "alt", "ctrl"):
-        session.release(key)
+    session.release("f8")
 
-    session.press("ctrl")
-    session.press("alt")
-    session.press("space")
+    session.press("f8")
     assert session.active is False
     assert changes == [True, False]
 
 
 def test_holding_an_arrow_moves_the_cursor():
     session, backend, clock = build_session()
-    session.press("ctrl")
-    session.press("alt")
-    session.press("space")
-    for key in ("space", "alt", "ctrl"):
-        session.release(key)
+    session.press("f8")
+    session.release("f8")
 
     session.press("right")
     for _ in range(12):
@@ -53,11 +45,8 @@ def test_holding_an_arrow_moves_the_cursor():
 
 def test_escape_leaves_the_mode_and_stops_the_cursor():
     session, backend, clock = build_session()
-    session.press("ctrl")
-    session.press("alt")
-    session.press("space")
-    for key in ("space", "alt", "ctrl"):
-        session.release(key)
+    session.press("f8")
+    session.release("f8")
 
     session.press("right")
     clock.advance(1.0 / 60)
@@ -116,11 +105,9 @@ def test_the_quit_hotkey_asks_the_app_to_stop():
 
 def test_key_repeat_does_not_re_trigger_the_hotkey():
     session, backend, clock = build_session()
-    session.press("ctrl")
-    session.press("alt")
-    session.press("space")
-    session.press("space")  # the OS repeating the key
-    session.press("space")
+    session.press("f8")
+    session.press("f8")  # the OS repeating the key
+    session.press("f8")
     assert session.active is True
 
 
@@ -151,13 +138,10 @@ def test_applying_a_new_config_rearms_the_hotkey():
     new_config, _ = Config.from_dict({"toggle_hotkey": "<ctrl>+<shift>+k"}, platform="linux")
     session.apply_config(new_config)
 
-    session.press("ctrl")
-    session.press("alt")
-    session.press("space")
+    session.press("f8")
     assert session.active is False
 
-    for key in ("space", "alt", "ctrl"):
-        session.release(key)
+    session.release("f8")
     session.press("ctrl")
     session.press("shift")
     session.press("k")

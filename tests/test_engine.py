@@ -24,7 +24,7 @@ def test_moves_the_cursor_while_a_direction_is_held():
     for step in range(1, 11):
         engine.tick(step * (1.0 / 60))
     # 240 px/s for ~0.18 s
-    assert 130 <= backend.position()[0] <= 160
+    assert 140 <= backend.position()[0] <= 200
 
 
 def test_slow_speeds_accumulate_instead_of_rounding_to_nothing():
@@ -72,4 +72,4 @@ def test_a_long_gap_between_ticks_does_not_jump():
     after_first = backend.position()[0]
     engine.tick(30.0)  # e.g. the laptop was asleep
     # the tick is capped at 0.25 s, so even at the accelerated speed the jump is small
-    assert backend.position()[0] - after_first <= 250
+    assert backend.position()[0] - after_first <= 310

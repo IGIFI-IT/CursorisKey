@@ -9,7 +9,7 @@ Linux.
 
 ## What it does
 
-- **One shortcut turns it on and off** (default `Ctrl+Alt+Space`, `Cmd+Option+Space` on macOS).
+- **One key turns it on and off**: `F8` by default, changeable in Settings.
 - **Arrow keys move the pointer**, at a speed you set in the settings window.
 - **Hold an arrow to speed up**: the pointer accelerates while the key is held, up to 4x.
 - **Modifiers for precision**: `Shift` is fine movement, `Ctrl` is fast movement.
@@ -24,7 +24,7 @@ Linux.
 
 | Key | Action |
 | --- | --- |
-| `Ctrl+Alt+Space` (`Cmd+Option+Space` on macOS) | Turn keyboard cursor control on or off |
+| `F8` | Turn keyboard cursor control on or off |
 | Arrow keys | Move the pointer (hold to accelerate) |
 | `Shift` + arrow | Fine movement (60 px/s by default) |
 | `Ctrl` + arrow | Fast movement (900 px/s by default) |
@@ -81,10 +81,12 @@ cursoriskey --verbose          # more logging
 
 ## Settings
 
-The settings window opens from the tray icon, or from the **Settings** button
-in the app window. It covers the shortcuts, the three speeds, acceleration,
-the click keys, the indicator and key suppression, and it saves to the same
-JSON file the app reads at start-up:
+The windows follow the project's design: the main window has the status pill,
+Start/Stop, the activation shortcut, the cursor speed slider and the arrow key
+hint; **Settings** has cursor control, startup and appearance, plus an
+**Updates** section; **Help** answers the three common questions and opens
+**About**. Settings opens from the app window and from the tray icon, and it
+saves to the same JSON file the app reads at start-up:
 
 | Platform | Path |
 | --- | --- |
@@ -96,12 +98,17 @@ JSON file the app reads at start-up:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `toggle_hotkey` | `<ctrl>+<alt>+space` | Turns the mode on and off |
+| `toggle_hotkey` | `f8` | Turns the mode on and off |
 | `quit_hotkey` | `<ctrl>+<alt>+q` | Stops the app |
 | `exit_key` | `esc` | Leaves the mode |
 | `left_click` | `["space", "enter"]` | Left click keys |
 | `right_click` | `["shift+space"]` | Right click combo |
-| `speed` | `240` | Normal speed, pixels per second |
+| `speed_level` | `5` | Slider position 1-10; 60 px/s per step |
+| `speed` | `300` | Normal speed, px/s (kept in step with the slider) |
+| `launch_at_login` | `false` | Start CursorisKey when you sign in |
+| `start_minimized` | `false` | Start with the window hidden |
+| `theme` | `system` | `light`, `dark` or `system` |
+| `accent` | `blue` | `blue`, `green`, `purple` or `magenta` |
 | `fine_speed` | `60` | Speed while `Shift` is held |
 | `fast_speed` | `900` | Speed while `Ctrl` is held |
 | `acceleration` | `true` | Speed up while an arrow is held |
@@ -193,14 +200,22 @@ macOS, `CursorisKey` on Linux. PyInstaller cannot cross compile, so each build
 runs on its own system - the `Build` workflow does exactly that on the three
 runners and publishes the three files on a `v*` tag.
 
+## Updates
+
+The Settings window shows the version you are running and has a **Check for
+updates** button. It asks GitHub for the newest release, and only if you press
+**Download and install** does it fetch the file for your system, check the
+size, and replace this copy. It never restarts itself and never touches the
+running app until a complete download is on disk, so a dropped connection
+leaves the app exactly as it was. Run from source, it tells you to download
+the release by hand instead.
+
 ## Not done yet
 
 - Code signing, so Windows and macOS stop warning about the download.
 - `.deb`/`.AppImage` packaging for Linux desktops.
 - A "start at login" option.
 - Wayland support (needs a portal or `uinput` path).
-- The settings window is functional, not designed; the visual design comes with
-  the project's own design work.
 
 ## Contributing
 

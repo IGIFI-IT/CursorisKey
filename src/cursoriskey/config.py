@@ -26,22 +26,43 @@ CONFIG_FILE_NAME = "config.json"
 MIN_TICK_HZ = 10
 MAX_TICK_HZ = 240
 
+MIN_SPEED_LEVEL = 1
+MAX_SPEED_LEVEL = 10
+PIXELS_PER_LEVEL = 60
+ACCENT_NAMES = ("blue", "green", "purple", "magenta")
+
+
+def speed_for_level(level: int) -> float:
+    level = max(MIN_SPEED_LEVEL, min(MAX_SPEED_LEVEL, int(level)))
+    return float(level * PIXELS_PER_LEVEL)
+
+
+def level_for_speed(speed: float) -> int:
+    try:
+        level = int(round(float(speed) / PIXELS_PER_LEVEL))
+    except (TypeError, ValueError):
+        level = 5
+    return max(MIN_SPEED_LEVEL, min(MAX_SPEED_LEVEL, level))
+
 
 def default_toggle_hotkey(platform: str | None = None) -> str:
-    platform = sys.platform if platform is None else platform
-    if platform == "darwin":
-        return "<cmd>+<alt>+space"
-    return "<ctrl>+<alt>+space"
+    """The activation shortcut. The design uses a single key: F8."""
+    return "f8"
 
 
 def default_config_dict(platform: str | None = None) -> Dict[str, Any]:
     return {
         "toggle_hotkey": default_toggle_hotkey(platform),
+        "speed_level": 5,
+        "launch_at_login": False,
+        "start_minimized": False,
+        "theme": "system",
+        "accent": "blue",
         "quit_hotkey": "<ctrl>+<alt>+q",
         "exit_key": "esc",
         "left_click": ["space", "enter"],
         "right_click": ["shift+space"],
-        "speed": 240.0,
+        "speed": 300.0,
         "fine_speed": 60.0,
         "fast_speed": 900.0,
         "acceleration": True,
@@ -55,7 +76,12 @@ def default_config_dict(platform: str | None = None) -> Dict[str, Any]:
 
 @dataclass(frozen=True)
 class Config:
-    toggle_hotkey: str = "<ctrl>+<alt>+space"
+    toggle_hotkey: str = "f8"
+    speed_level: int = 5
+    launch_at_login: bool = False
+    start_minimized: bool = False
+    theme: str = "system"
+    accent: str = "blue"
     quit_hotkey: str = "<ctrl>+<alt>+q"
     exit_key: str = "esc"
     left_click: Tuple[str, ...] = ("space", "enter")
@@ -157,6 +183,32 @@ class Config:
         merged["acceleration"] = bool(merged["acceleration"])
         merged["show_hud"] = bool(merged["show_hud"])
         merged["suppress_keys"] = bool(merged["suppress_keys"])
+        merged["launch_at_login"] = bool(merged["launch_at_login"])
+        merged["start_minimized"] = bool(merged["start_minimized"])
+
+        # The slider in the settings window is 1..10; the engine wants px/s.
+        try:
+            level = int(merged["speed_level"])
+        except (TypeError, ValueError):
+            level = int(defaults["speed_level"])
+        level = max(MIN_SPEED_LEVEL, min(MAX_SPEED_LEVEL, level))
+        given = data or {}
+        if "speed_level" not in given and "speed" in given:
+            level = level_for_speed(merged["speed"])
+        merged["speed_level"] = level
+        merged["speed"] = speed_for_level(level)
+
+        theme = str(merged["theme"]).lower()
+        if theme not in ("light", "dark", "system"):
+            warnings.append("theme: must be light, dark or system (using system)")
+            theme = "system"
+        merged["theme"] = theme
+
+        accent = str(merged["accent"]).lower()
+        if accent not in ACCENT_NAMES:
+            warnings.append("accent: must be one of %s (using blue)" % ", ".join(ACCENT_NAMES))
+            accent = "blue"
+        merged["accent"] = accent
 
         return cls(**merged), warnings
 
