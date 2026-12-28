@@ -1,4 +1,4 @@
-"""Wiring: config, real backends, the tick loop and the indicator window."""
+"""Wiring: config, backends, the tick loop, the windows, the tray and suppression."""
 
 from __future__ import annotations
 
@@ -10,15 +10,28 @@ import threading
 import time
 
 from . import __version__
-from .config import config_path, load
+from .config import Config, config_path, load
 from .engine import CursorEngine
-from .hud import Hud
 from .movement import StepCalculator
 from .pynput_keyboard import create_listener
 from .pynput_mouse import create_backend
 from .session import Session
+from .suppress import Suppressor, create_suppressor, has_x11_display, is_wayland, suppression_keys
+from .tray import TrayIcon
+from .ui import Ui
 
 LOGGER = logging.getLogger("cursoriskey")
+
+WAYLAND_HELP = """\
+CursorisKey cannot move the pointer on Wayland: Wayland does not let an
+application move the pointer. Two ways forward:
+
+  1. Log in to an X11 session and start the app again.
+  2. Keep the Wayland session and let the app talk to XWayland. XWayland gives
+     X11 apps a display, so start the app with DISPLAY set (it usually already
+     is) and pointer control works for the X11 windows it can reach. Some
+     desktops limit this; if the pointer does not move, use option 1.
+"""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,6 +41,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--config", metavar="PATH", help="use this config file instead of the default one")
     parser.add_argument("--no-hud", action="store_true", help="do not show the on-screen indicator")
+    parser.add_argument("--no-tray", action="store_true", help="do not add a tray icon")
+    parser.add_argument("--no-window", action="store_true", help="run without the control window")
+    parser.add_argument("--selftest", action="store_true", help="run the self check, print JSON and exit")
+    parser.add_argument(
+        "--open-settings",
+        action="store_true",
+        help="open the settings window at start-up (handy for testing)",
+    )
     parser.add_argument("--print-config", action="store_true", help="print the config path and settings, then exit")
     parser.add_argument("--verbose", action="store_true", help="log more detail")
     parser.add_argument("--version", action="version", version="CursorisKey %s" % __version__)
@@ -50,6 +71,166 @@ def tick_loop(session: Session, tick_hz: int, stop: threading.Event) -> None:
             next_at = time.monotonic()
 
 
+class Application:
+    def __init__(self, config: Config, args):
+        self.config = config
+        self.args = args
+        self.stop_event = threading.Event()
+        self.backend = None
+        self.engine = None
+        self.session = None
+        self.ui = None
+        self.tray = None
+        self.suppressor = None
+        self.listener = None
+        self.ticker = None
+
+    # -- mode changes reach the window, the tray and the key grabber -------
+    def _on_mode_change(self, active: bool) -> None:
+        LOGGER.info("cursor mode %s", "on" if active else "off")
+        if self.ui is not None:
+            self.ui.set_active(active)
+        if self.tray is not None:
+            self.tray.set_active(active)
+        if self.suppressor is not None:
+            self.suppressor.set_active(active)
+
+    def _start_suppression(self) -> None:
+        self.suppressor = create_suppressor() if self.config.suppress_keys else Suppressor()
+        if not self.config.suppress_keys:
+            LOGGER.info("key suppression is off in the config")
+            return
+        started = self.suppressor.start(suppression_keys(self.config))
+        if started:
+            LOGGER.info("keys are swallowed while the mode is on (%s)", self.suppressor.name)
+        else:
+            LOGGER.warning(
+                "keys are not swallowed on this system (%s); the arrow keys will "
+                "also reach the app in focus. Set \"suppress_keys\": false to hide this.",
+                self.suppressor.name,
+            )
+
+    def apply_config(self, config: Config) -> None:
+        self.config = config
+        self.session.apply_config(config)
+        self.engine.calculator = StepCalculator(config)
+        self.engine.tick_hz = config.tick_hz
+        if self.suppressor is not None:
+            was_active = self.session.active
+            self.suppressor.stop()
+            self._start_suppression()
+            self.suppressor.set_active(was_active)
+
+    def run(self) -> int:
+        try:
+            self.backend = create_backend()
+        except Exception as exc:
+            LOGGER.error("could not reach the mouse: %s", exc)
+            return 2
+
+        self.engine = CursorEngine(self.backend, StepCalculator(self.config), self.config.tick_hz)
+        self.session = Session(
+            self.engine,
+            self.config,
+            on_mode_change=self._on_mode_change,
+            on_quit=self.stop_event.set,
+        )
+
+        ui_config = self.config
+        if self.args.no_hud:
+            ui_config, _ = Config.from_dict({**self.config.to_dict(), "show_hud": False})
+        self.ui = Ui(
+            ui_config,
+            self.session,
+            on_apply=self.apply_config,
+            on_quit=self.stop_event.set,
+            path=self.args.config or config_path(),
+        )
+        ui_ok = False if self.args.no_window else self.ui.start()
+
+        if self.args.open_settings and ui_ok:
+            self.ui.open_settings()
+
+        self._start_suppression()
+
+        if not self.args.no_tray:
+            self.tray = TrayIcon(
+                on_settings=self.ui.open_settings,
+                on_toggle=self.ui.toggle_mode,
+                on_quit=self.stop_event.set,
+                on_show=self.ui.show,
+            )
+            self.tray.start()
+
+        try:
+            self.listener = create_listener(self.session.press, self.session.release)
+        except Exception as exc:
+            LOGGER.error("could not start the global keyboard listener: %s", exc)
+            self._cleanup()
+            return 3
+
+        self.ticker = threading.Thread(
+            target=tick_loop,
+            args=(self.session, self.config.tick_hz, self.stop_event),
+            name="cursoriskey-tick",
+            daemon=True,
+        )
+        self.ticker.start()
+
+        LOGGER.info("CursorisKey %s is running", __version__)
+        LOGGER.info("  toggle keyboard cursor control: %s", self.config.toggle_hotkey)
+        LOGGER.info("  quit: %s", self.config.quit_hotkey)
+        LOGGER.info("  config: %s", self.args.config or config_path())
+
+        try:
+            if ui_ok:
+                def watch() -> None:
+                    if self.stop_event.is_set():
+                        self.ui.stop()
+                        return
+                    self.ui.after(100, watch)
+
+                self.ui.after(100, watch)
+                self.ui.run()
+            else:
+                while not self.stop_event.is_set():
+                    self.stop_event.wait(0.1)
+        finally:
+            self._cleanup()
+        return 0
+
+    def _cleanup(self) -> None:
+        self.stop_event.set()
+        for close in (
+            lambda: self.listener.stop() if self.listener is not None else None,
+            lambda: self.suppressor.stop() if self.suppressor is not None else None,
+            lambda: self.tray.stop() if self.tray is not None else None,
+            lambda: self.ui.stop() if self.ui is not None else None,
+        ):
+            try:
+                close()
+            except Exception:
+                pass
+        if self.ticker is not None:
+            self.ticker.join(timeout=1.0)
+        LOGGER.info("CursorisKey stopped")
+
+
+def platform_notes() -> tuple:
+    """Return (fatal message or None, list of warnings) for this session."""
+    warnings = []
+    fatal = None
+    if sys.platform.startswith("linux") and is_wayland():
+        if has_x11_display():
+            warnings.append(
+                "Wayland session detected. Running through XWayland: pointer control "
+                "works for X11 windows and may be limited on some desktops."
+            )
+        else:
+            fatal = WAYLAND_HELP
+    return fatal, warnings
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     logging.basicConfig(
@@ -69,75 +250,25 @@ def main(argv=None) -> int:
             print("%s = %s" % (key, value))
         return 0
 
-    stop = threading.Event()
+    if args.selftest:
+        from . import selftest
 
-    def request_stop(*_unused):
-        stop.set()
+        return selftest.run(config)
 
+    fatal, notes = platform_notes()
+    if fatal:
+        LOGGER.error(fatal)
+        return 4
+    for note in notes:
+        LOGGER.warning(note)
+
+    app = Application(config, args)
     try:
-        signal.signal(signal.SIGINT, request_stop)
-        signal.signal(signal.SIGTERM, request_stop)
-    except (ValueError, AttributeError):  # not the main thread, or no SIGTERM
+        signal.signal(signal.SIGINT, lambda *_: app.stop_event.set())
+        signal.signal(signal.SIGTERM, lambda *_: app.stop_event.set())
+    except (ValueError, AttributeError):
         pass
-
-    try:
-        backend = create_backend()
-    except Exception as exc:
-        LOGGER.error("could not reach the mouse: %s", exc)
-        return 2
-
-    engine = CursorEngine(backend, StepCalculator(config), config.tick_hz)
-    hud = Hud(enabled=config.show_hud and not args.no_hud)
-    session = Session(engine, config, on_mode_change=hud.set_active, on_quit=stop.set)
-
-    hud_ok = hud.start()
-    if not hud_ok and config.show_hud and not args.no_hud:
-        LOGGER.info("the on-screen indicator is off; the app still works")
-
-    try:
-        listener = create_listener(session.press, session.release)
-    except Exception as exc:
-        LOGGER.error("could not start the global keyboard listener: %s", exc)
-        hud.stop()
-        return 3
-
-    ticker = threading.Thread(
-        target=tick_loop,
-        args=(session, config.tick_hz, stop),
-        name="cursoriskey-tick",
-        daemon=True,
-    )
-    ticker.start()
-
-    LOGGER.info("CursorisKey %s is running", __version__)
-    LOGGER.info("  toggle keyboard cursor control: %s", config.toggle_hotkey)
-    LOGGER.info("  quit: %s", config.quit_hotkey)
-    LOGGER.info("  config: %s", path)
-
-    try:
-        if hud_ok and hud.root is not None:
-            def watch() -> None:
-                if stop.is_set():
-                    hud.stop()
-                    return
-                hud.root.after(100, watch)
-
-            hud.root.after(100, watch)
-            hud.run()
-        else:
-            while not stop.is_set():
-                stop.wait(0.1)
-    finally:
-        stop.set()
-        try:
-            listener.stop()
-        except Exception:
-            pass
-        hud.stop()
-        ticker.join(timeout=1.0)
-        LOGGER.info("CursorisKey stopped")
-
-    return 0
+    return app.run()
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -27,6 +27,27 @@ jobs:
       - name: Run the unit tests
         run: python -m pytest
 
+  smoke:
+    name: smoke test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Self check (listener, session, movement, suppression)
+        run: python -m cursoriskey --selftest
+        env:
+          PYTHONPATH: src
+
   e2e-linux:
     name: end-to-end on Linux/X11
     runs-on: ubuntu-latest
@@ -43,3 +64,5 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Move the real pointer with the real app
         run: bash scripts/e2e_linux.sh
+      - name: Arrow keys are swallowed while the mode is on
+        run: bash scripts/e2e_suppression.sh

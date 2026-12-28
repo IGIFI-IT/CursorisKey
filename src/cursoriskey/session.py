@@ -12,6 +12,7 @@ from typing import Callable, Optional, Set
 
 from .engine import CursorEngine
 from .hotkey import ComboLatch
+from .movement import StepCalculator
 from .keys import DIRECTIONS, BindingTable, as_combo_list, normalize
 
 
@@ -39,6 +40,23 @@ class Session:
         self._pressed: Set[str] = set()
         self.active = False
         self._quit_requested = False
+
+    def apply_config(self, config) -> None:
+        """Rebuild the hotkeys and bindings after the config changed."""
+        was_active = self.active
+        if was_active:
+            self.set_active(False)
+        self.config = config
+        self._toggle = ComboLatch(config.toggle_hotkey)
+        self._quit = ComboLatch(config.quit_hotkey)
+        self._bindings = BindingTable(
+            {"left_click": config.left_click, "right_click": config.right_click}
+        )
+        self._exit_keys = {normalize(combo) for combo in as_combo_list(config.exit_key)}
+        self.engine.calculator = StepCalculator(config)
+        self.engine.tick_hz = max(1, int(config.tick_hz))
+        if was_active:
+            self.set_active(True)
 
     @property
     def pressed(self) -> Set[str]:

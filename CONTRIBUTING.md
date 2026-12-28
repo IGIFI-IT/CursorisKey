@@ -23,21 +23,27 @@ src/cursoriskey/
   session.py          the state machine: keys in, cursor actions out
   backend.py          the mouse interface plus a fake for tests
   config.py           defaults, validation, load and save
+  suppress.py         swallowing the keys, per platform
   pynput_mouse.py     the real mouse backend
   pynput_keyboard.py  the global keyboard listener
-  hud.py              the on-screen indicator (Tk)
+  ui.py               the control window, the indicator and the settings form
+  tray.py             the tray icon
+  selftest.py         the self check CI runs on every system
   app.py              wiring, arguments, the tick loop
 ```
 
-`session.py`, `engine.py`, `movement.py`, `keys.py`, `hotkey.py` and `config.py`
-never import `pynput` or Tk. Keep it that way: that is what lets the tests run
+`session.py`, `engine.py`, `movement.py`, `keys.py`, `hotkey.py`, `config.py`
+and `suppress.py` never import `pynput` or Tk at import time. Keep it that way: that is what lets the tests run
 on a machine with no display.
 
 ## Tests
 
 - Add a unit test for any logic you change. `pytest` must pass before a PR.
-- If your change touches real cursor movement, run `bash scripts/e2e_linux.sh`
-  on Linux and say in the PR which operating systems you tried.
+- If your change touches real cursor movement or key suppression, run
+  `bash scripts/e2e_linux.sh` and `bash scripts/e2e_suppression.sh` on Linux,
+  and say in the PR which operating systems you tried.
+- If your change touches a window, look at it before you open the PR: run the
+  app on an X11 display (Xvfb is enough) and take a screenshot.
 - Please do not claim a platform works if you have not run it there. Write
   "needs testing" instead; the README keeps a list of what is unverified.
 

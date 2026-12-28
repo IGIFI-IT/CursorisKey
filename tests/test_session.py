@@ -122,3 +122,43 @@ def test_key_repeat_does_not_re_trigger_the_hotkey():
     session.press("space")  # the OS repeating the key
     session.press("space")
     assert session.active is True
+
+
+def test_applying_a_new_config_keeps_the_bindings_in_step():
+    config = default_config()
+    session, backend, clock = build_session(config=config)
+    session.set_active(True)
+    session.press("space")
+    session.release("space")
+    assert backend.clicks == ["left"]
+
+    new_config, _ = Config.from_dict({"left_click": ["enter"], "speed": 480.0})
+    session.apply_config(new_config)
+
+    session.press("space")
+    session.release("space")
+    assert backend.clicks == ["left"]
+
+    session.press("enter")
+    session.release("enter")
+    assert backend.clicks == ["left", "left"]
+    assert session.engine.calculator.config.speed == 480.0
+
+
+def test_applying_a_new_config_rearms_the_hotkey():
+    config = default_config()
+    session, backend, clock = build_session(config=config)
+    new_config, _ = Config.from_dict({"toggle_hotkey": "<ctrl>+<shift>+k"})
+    session.apply_config(new_config)
+
+    session.press("ctrl")
+    session.press("alt")
+    session.press("space")
+    assert session.active is False
+
+    for key in ("space", "alt", "ctrl"):
+        session.release(key)
+    session.press("ctrl")
+    session.press("shift")
+    session.press("k")
+    assert session.active is True

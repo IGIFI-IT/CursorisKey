@@ -10,12 +10,15 @@ Linux.
 ## What it does
 
 - **One shortcut turns it on and off** (default `Ctrl+Alt+Space`, `Cmd+Option+Space` on macOS).
-- **Arrow keys move the pointer**, at a speed you can change in the config file.
+- **Arrow keys move the pointer**, at a speed you set in the settings window.
 - **Hold an arrow to speed up**: the pointer accelerates while the key is held, up to 4x.
 - **Modifiers for precision**: `Shift` is fine movement, `Ctrl` is fast movement.
 - **Clicks from the keyboard**: `Space` or `Enter` left-clicks, `Shift+Space` right-clicks.
 - **`Escape` leaves the mode**, so the arrow keys go back to the app you are typing in.
-- **An on-screen indicator** shows when the mode is on, so it is never a mystery which state you are in.
+- **The keys are swallowed while the mode is on**, so the page behind does not
+  scroll while the pointer moves. This can be turned off in the settings.
+- **An on-screen indicator** shows when the mode is on, and a **tray icon**
+  opens the settings or turns the mode on and off.
 
 ## Keyboard map
 
@@ -31,18 +34,24 @@ Linux.
 | `Esc` | Leave the mode |
 | `Ctrl+Alt+Q` | Quit the app |
 
-Every binding can be changed in the config file (see below).
+Everything above can be changed in the settings window or in the config file.
 
-## Requirements
+## Install
 
-- Python 3.10 or newer.
-- The `pynput` package (installed with `requirements.txt`).
-- The on-screen indicator uses Tk, which ships with the python.org builds on
-  Windows and macOS. On Linux it needs the distribution's Tk package
-  (`python3-tk` on Debian/Ubuntu). Without Tk the app still runs, it just has
-  no indicator and says so at start-up.
+### Download a build
 
-## Run it from source
+Grab the file for your system from the
+[releases page](https://github.com/IGIFI-IT/CursorisKey/releases):
+
+| System | File | Notes |
+| --- | --- | --- |
+| Windows | `CursorisKey-windows-x86_64.exe` | Run it. SmartScreen may warn because the build is not code signed. |
+| macOS | `CursorisKey-macos.zip` | Unzip and open `CursorisKey.app`. Needs Accessibility and Input Monitoring permission. If macOS refuses to open it: `xattr -dr com.apple.quarantine CursorisKey.app`. |
+| Linux | `CursorisKey-linux-x86_64` | `chmod +x CursorisKey-linux-x86_64 && ./CursorisKey-linux-x86_64`. Needs X11. |
+
+### Run from source
+
+Needs Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/IGIFI-IT/CursorisKey.git
@@ -51,24 +60,31 @@ python -m pip install -r requirements.txt
 python -m cursoriskey
 ```
 
-Options:
-
-```bash
-python -m cursoriskey --no-hud        # no on-screen indicator
-python -m cursoriskey --print-config  # show the config file path and settings
-python -m cursoriskey --verbose       # more logging
-```
-
-You can also install it as a command:
+Or install it as a command:
 
 ```bash
 python -m pip install -e .
 cursoriskey
 ```
 
-## Configuration
+Command line options:
 
-The first run writes a config file next to your other app settings:
+```bash
+cursoriskey --print-config     # show the config file path and settings
+cursoriskey --selftest         # run the self check and print JSON
+cursoriskey --no-hud           # no on-screen indicator
+cursoriskey --no-tray          # no tray icon
+cursoriskey --no-window        # no control window (hotkeys only)
+cursoriskey --open-settings    # start with the settings window open
+cursoriskey --verbose          # more logging
+```
+
+## Settings
+
+The settings window opens from the tray icon, or from the **Settings** button
+in the app window. It covers the shortcuts, the three speeds, acceleration,
+the click keys, the indicator and key suppression, and it saves to the same
+JSON file the app reads at start-up:
 
 | Platform | Path |
 | --- | --- |
@@ -76,8 +92,7 @@ The first run writes a config file next to your other app settings:
 | macOS | `~/Library/Application Support/CursorisKey/config.json` |
 | Linux | `$XDG_CONFIG_HOME/cursoriskey/config.json` (`~/.config` by default) |
 
-`python -m cursoriskey --print-config` prints the exact path. The file is
-plain JSON:
+`cursoriskey --print-config` prints the exact path. The file is plain JSON:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -94,72 +109,98 @@ plain JSON:
 | `acceleration_max_multiplier` | `4.0` | Acceleration cap |
 | `tick_hz` | `60` | How often the pointer is moved |
 | `show_hud` | `true` | Show the on-screen indicator |
+| `suppress_keys` | `true` | Keep the mode's keys from reaching other apps |
 
-An unreadable or invalid setting falls back to its default and is reported on
-start-up; a broken config file never stops the app from running.
+An invalid value falls back to its default and is reported at start-up; a
+broken config file never stops the app from running.
 
 ## Platform notes
 
 ### Windows
 
-Should work as-is: `pynput` sends cursor movement and clicks through the
-normal Windows input API. **Not yet verified on a real Windows machine** -
-please open an issue with what you see if something misbehaves.
+Built and smoke tested on a real Windows runner: the app starts, the keyboard
+listener comes up, the mode turns on, movement is computed and reaches the
+mouse backend, and the low-level keyboard hook that swallows the keys installs.
+Moving a real pointer with a real keyboard has not been tried by hand on
+Windows yet; please open an issue with what you see.
 
 ### macOS
 
-Needs two permissions from the user, both under
-**System Settings -> Privacy & Security**:
+Same story: the build and the smoke test run on a macOS runner. Two
+permissions are needed, both under **System Settings -> Privacy & Security**:
 
-- **Accessibility** - required to move the cursor and click.
-- **Input Monitoring** - required to see the shortcut and the arrow keys.
+- **Accessibility** - to move the cursor, click, and swallow the keys.
+- **Input Monitoring** - to see the shortcut and the arrow keys.
 
-The app does not ask for these itself yet; grant them to the terminal or the
-Python binary you run it from. A build downloaded from the internet may also
-need `xattr -dr com.apple.quarantine CursorisKey.app` before macOS will run it.
-**Not yet verified on a real Mac** - needs testing.
+Without Accessibility, macOS refuses the event tap, so the app logs that key
+suppression is off and keeps working without it.
 
 ### Linux
 
-Works on **X11**, which is what `pynput` drives. **Wayland does not let an
-application move the pointer**, so the app cannot work there yet; it will start
-and the pointer will not move. A Wayland path (through the desktop portal or
-`uinput`) is on the roadmap.
+Works on **X11**, and this is the platform the end-to-end tests run on: a real
+pointer is moved, a real click is delivered, and the arrow keys are confirmed
+to be swallowed while the mode is on.
 
-## Tests
+Wayland does not let an application move the pointer. The app detects a Wayland
+session:
+
+- Wayland **with** XWayland (the usual case, `DISPLAY` is set) - it warns and
+  keeps running; pointer control works for X11 windows and some desktops limit
+  it further.
+- Wayland **without** X11 - it stops with a message that explains the two ways
+  forward: log in to an X11 session, or run it against XWayland.
+
+## How it is tested
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest
+python -m pytest                # unit tests, no display needed
+bash scripts/e2e_linux.sh       # real pointer, real click, on X11
+bash scripts/e2e_suppression.sh # keys swallowed while the mode is on
+python -m cursoriskey --selftest
 ```
 
-The unit tests cover the speed maths, the config handling, the hotkey latch,
-the click bindings, the movement engine and the whole key-to-cursor state
-machine, using an in-memory fake mouse. They need no display.
+- **Unit tests** cover the speed maths, the config, the hotkey latch, the click
+  bindings, the movement engine, the whole key-to-cursor state machine, the
+  suppression key list and the window fallback. They use an in-memory mouse and
+  need no display.
+- **`scripts/e2e_linux.sh`** starts the app on an X11 display, presses the
+  shortcut and the arrows with `xdotool`, and checks that the pointer moved, a
+  real click reached the X server, Escape stopped the pointer and the quit
+  shortcut closed the app.
+- **`scripts/e2e_suppression.sh`** opens a second window that records the keys
+  it receives, and checks that the arrow key reaches it while the mode is off
+  and does not reach it while the mode is on.
+- **`cursoriskey --selftest`** is the smoke test CI runs on Ubuntu, Windows and
+  macOS. It proves the mouse backend loads, the listener starts, the mode turns
+  on, movement is computed and applied, a click goes through, whether key
+  suppression could start, and whether Tk is there. It cannot prove that a
+  person pressing the keys on a real desktop sees the pointer move; that needs
+  a machine with a keyboard and a screen.
 
-There is also a real end-to-end check that starts the app on an X11 display,
-presses the shortcut and the arrows with `xdotool`, and confirms the actual
-pointer moved, a real click was delivered and the quit shortcut worked:
+CI runs the unit tests on Ubuntu, Windows and macOS (Python 3.10 and 3.12), the
+smoke test on all three, and both X11 end-to-end scripts on Ubuntu.
+
+## Building a standalone binary
 
 ```bash
-bash scripts/e2e_linux.sh          # uses your display, or starts Xvfb itself
+python -m pip install pyinstaller
+python scripts/build_binary.py
 ```
 
-CI runs the unit tests on Ubuntu, Windows and macOS, and the end-to-end check
-on Ubuntu.
+The result lands in `dist/`: `CursorisKey.exe` on Windows, `CursorisKey.app` on
+macOS, `CursorisKey` on Linux. PyInstaller cannot cross compile, so each build
+runs on its own system - the `Build` workflow does exactly that on the three
+runners and publishes the three files on a `v*` tag.
 
-## Status
+## Not done yet
 
-Version 0.1.0. The core is in place and verified on Linux/X11. Not done yet:
-
-- Installers and packaged builds (`.exe`, `.app`, `.AppImage`/`.deb`).
-- A settings window; today everything is edited in the config file.
-- Key suppression: while the mode is on, the arrow keys still reach the app in
-  focus, so a page may scroll while the pointer moves. Suppressing only the
-  arrow keys needs a per-platform hook and is the next big item.
-- Wayland support, and a "start at login" option.
-- The on-screen indicator has not been run on a machine with Tk yet; it is
-  written and it degrades cleanly when Tk is missing, but it needs testing.
+- Code signing, so Windows and macOS stop warning about the download.
+- `.deb`/`.AppImage` packaging for Linux desktops.
+- A "start at login" option.
+- Wayland support (needs a portal or `uinput` path).
+- The settings window is functional, not designed; the visual design comes with
+  the project's own design work.
 
 ## Contributing
 

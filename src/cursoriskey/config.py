@@ -49,6 +49,7 @@ def default_config_dict(platform: str | None = None) -> Dict[str, Any]:
         "acceleration_max_multiplier": 4.0,
         "tick_hz": 60,
         "show_hud": True,
+        "suppress_keys": True,
     }
 
 
@@ -67,6 +68,7 @@ class Config:
     acceleration_max_multiplier: float = 4.0
     tick_hz: int = 60
     show_hud: bool = True
+    suppress_keys: bool = True
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -154,6 +156,7 @@ class Config:
 
         merged["acceleration"] = bool(merged["acceleration"])
         merged["show_hud"] = bool(merged["show_hud"])
+        merged["suppress_keys"] = bool(merged["suppress_keys"])
 
         return cls(**merged), warnings
 

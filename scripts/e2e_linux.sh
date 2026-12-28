@@ -36,6 +36,7 @@ LOG="$(mktemp)"
 pointer() { xdotool getmouselocation --shell | awk -F= '/^X=/{x=$2} /^Y=/{y=$2} END{print x, y}'; }
 
 fail() { echo "FAIL: $*"; echo "--- app log ---"; cat "$LOG"; exit 1; }
+wait_ready() { for _ in $(seq 1 100); do grep -q "is running" "$LOG" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
 
 xdotool mousemove 400 400
 sleep 0.2
@@ -44,8 +45,10 @@ echo "start: $x0,$y0"
 
 "$PYTHON" -m cursoriskey --config "$CONFIG" --no-hud >"$LOG" 2>&1 &
 APP_PID=$!
-sleep 2
+sleep 1
 kill -0 "$APP_PID" 2>/dev/null || fail "the app exited during start-up"
+wait_ready || fail "the app never said it was running"
+sleep 0.5
 
 xdotool key ctrl+alt+space
 sleep 0.3
