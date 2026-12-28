@@ -16,7 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # build on the oldest Ubuntu still supported, so the binary runs on
+          # older glibc too (ubuntu-latest needs glibc 2.38)
+          - os: ubuntu-22.04
             asset: CursorisKey-linux-x86_64
           - os: windows-latest
             asset: CursorisKey-windows-x86_64.exe
