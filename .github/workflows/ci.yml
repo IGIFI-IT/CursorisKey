@@ -39,14 +39,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: X11 for the Linux smoke test
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-      - name: Self check (listener, session, movement, suppression)
-        run: python -m cursoriskey --selftest
+      - name: Self check (session, movement, click, suppression)
+        shell: bash
         env:
           PYTHONPATH: src
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            xvfb-run -a python -m cursoriskey --selftest
+          else
+            python -m cursoriskey --selftest
+          fi
 
   e2e-linux:
     name: end-to-end on Linux/X11

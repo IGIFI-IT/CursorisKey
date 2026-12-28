@@ -2,15 +2,19 @@
 
 It proves the parts that do not need a human at the keyboard:
 
-* the mouse backend loads and the pointer can be read
-* the keyboard listener starts
-* the session turns the mode on and computes movement, which reaches the
-  backend as real cursor calls
+* the session turns the mode on, computes movement, and the movement reaches
+  the mouse backend
 * a click goes through
-* the key suppressor reports whether it could start on this system
+* the real mouse backend loads, when this machine lets it
+* the global keyboard listener starts, when this machine lets it
+* whether the key suppressor could start, and whether Tk is there
 
-What it does not prove: that a person pressing the keys on a real desktop sees
-the pointer move. That needs a machine with a keyboard and a screen.
+A check this environment blocks (a runner with no display, or a Mac without
+the Accessibility permission) is reported as "blocked" with the error text and
+does not fail the run: the logic is still proven on the in-memory backend.
+What no self check can prove is that a person pressing the keys on a real
+desktop sees the pointer move; that needs a machine with a keyboard and a
+screen.
 """
 
 from __future__ import annotations
@@ -22,39 +26,45 @@ import time
 from typing import Dict, List
 
 from . import __version__
+from .backend import FakeMouseBackend
 from .engine import CursorEngine
+from .keys import split_combo
 from .movement import StepCalculator
 from .session import Session
 from .suppress import create_suppressor, suppression_keys
 
 
-def run(config, injected_keys: bool = True) -> int:
+def run(config) -> int:
     report: Dict[str, object] = {
         "version": __version__,
         "platform": platform.platform(),
         "python": sys.version.split()[0],
         "checks": {},
+        "blocked": [],
     }
     checks: Dict[str, object] = report["checks"]  # type: ignore[assignment]
+    blocked: List[str] = report["blocked"]  # type: ignore[assignment]
     failures: List[str] = []
 
-    # 1. mouse backend
+    # 1. the real mouse backend, if this machine lets us have one
     try:
         from .pynput_mouse import create_backend
 
         backend = create_backend()
-        before = backend.position()
-        checks["mouse_backend"] = {"ok": True, "type": type(backend).__name__, "position": list(before)}
+        checks["mouse_backend"] = {
+            "ok": True,
+            "type": type(backend).__name__,
+            "position": list(backend.position()),
+        }
     except Exception as exc:
-        checks["mouse_backend"] = {"ok": False, "error": str(exc)}
-        failures.append("mouse_backend")
-        print(json.dumps(report, indent=2))
-        return 1
+        backend = FakeMouseBackend((100, 100))
+        checks["mouse_backend"] = {"ok": False, "blocked": True, "error": str(exc)}
+        blocked.append("mouse_backend")
 
     engine = CursorEngine(backend, StepCalculator(config), config.tick_hz)
     session = Session(engine, config)
 
-    # 2. keyboard listener starts
+    # 2. the global keyboard listener
     seen: List[str] = []
     listener = None
     try:
@@ -64,17 +74,18 @@ def run(config, injected_keys: bool = True) -> int:
         time.sleep(0.3)
         checks["keyboard_listener"] = {"ok": True}
     except Exception as exc:
-        checks["keyboard_listener"] = {"ok": False, "error": str(exc)}
-        failures.append("keyboard_listener")
+        checks["keyboard_listener"] = {"ok": False, "blocked": True, "error": str(exc)}
+        blocked.append("keyboard_listener")
 
-    # 3. the session turns on and computes movement that reaches the backend
+    # 3. the mode turns on and movement reaches the backend
     try:
         now = time.monotonic()
-        for key in _combo_keys(config.toggle_hotkey):
+        for key in split_combo(config.toggle_hotkey):
             session.press(key, now)
         active = session.active
-        for key in reversed(_combo_keys(config.toggle_hotkey)):
+        for key in reversed(split_combo(config.toggle_hotkey)):
             session.release(key)
+        before = backend.position()
         session.press("right", now)
         moved = False
         for step in range(1, 13):
@@ -108,7 +119,7 @@ def run(config, injected_keys: bool = True) -> int:
         session.set_active(False)
 
     # 5. synthetic key events, when the OS lets us post them
-    if injected_keys and listener is not None:
+    if listener is not None:
         try:
             from pynput.keyboard import Controller
 
@@ -149,9 +160,3 @@ def run(config, injected_keys: bool = True) -> int:
     report["failures"] = failures
     print(json.dumps(report, indent=2))
     return 0 if not failures else 1
-
-
-def _combo_keys(combo: str) -> List[str]:
-    from .keys import split_combo
-
-    return split_combo(combo)
