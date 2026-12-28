@@ -201,3 +201,33 @@ def test_show_raises_a_hidden_window(root, tmp_path, monkeypatch):
             window._root.destroy()
         except Exception:
             pass
+
+
+# -- every screen lives in the same window -------------------------------
+def test_settings_opens_inside_the_main_window(tmp_path, monkeypatch):
+    from cursoriskey import ui as ui_module
+
+    monkeypatch.setattr(ui_module, "set_autostart", lambda enabled: (True, "ok"))
+    config, _ = Config.from_dict({}, platform="linux")
+    window = ui_module.Ui(config=config, session=None, path=tmp_path / "c.json")
+    if not window.start():
+        pytest.skip("no usable display for a Tk window")
+    try:
+        window._root.update()
+        def toplevels():
+            return [w for w in window._root.winfo_children() if w.winfo_class() == "Toplevel"]
+        before = len(toplevels())
+        window._open_settings()
+        window._root.update()
+        assert len(toplevels()) == before, "settings opened a second window"
+        assert window._settings is not None
+        assert window._settings.window.winfo_toplevel() is window._root
+        window._show_main()
+        window._root.update()
+        assert window._settings is None
+        assert len(toplevels()) == before
+    finally:
+        try:
+            window._root.destroy()
+        except Exception:
+            pass

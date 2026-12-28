@@ -105,8 +105,9 @@ class Ui:
         root.configure(bg=self._colours["window"])
         self._build_main(root)
         root.update_idletasks()
-        width = 420
-        height = max(340, root.winfo_reqheight())
+        # Every screen uses the same window, at the same size.
+        width = 440
+        height = 470
         x = max(0, (root.winfo_screenwidth() - width) // 2)
         y = max(0, (root.winfo_screenheight() - height) // 2 - 40)
         root.geometry("%dx%d+%d+%d" % (width, height, x, y))
@@ -414,17 +415,35 @@ class Ui:
         )
         self._save(self.config, [])
 
+    def _clear_view(self) -> None:
+        """Empty the app window before the next screen is drawn in it."""
+        if self._root is None:
+            return
+        for child in list(self._root.winfo_children()):
+            if child is self._indicator:
+                continue  # the on-screen indicator lives outside the screens
+            try:
+                child.destroy()
+            except Exception:
+                pass
+        self._settings = None
+        self._help = None
+        self._about = None
+
+    def _show_main(self) -> None:
+        """Draw the main screen in the app window."""
+        if self._root is None:
+            return
+        self._clear_view()
+        self._build_main(self._root)
+        self._apply_state(self._active)
+
     def _open_settings(self) -> None:
         if self._root is None:
             return
-        if self._settings is not None:
-            try:
-                self._settings.window.lift()
-                return
-            except Exception:
-                self._settings = None
-        self._settings = SettingsWindow(self._root, self.config, self._save, self._colours, self.version)
-        self._settings.window.protocol("WM_DELETE_WINDOW", self._close_settings)
+        self._clear_view()
+        self._settings = SettingsWindow(self._root, self.config, self._save, self._colours,
+                                       self.version, host=self._root, on_back=self._show_main)
 
     def _close_settings(self) -> None:
         if self._settings is not None:
@@ -433,28 +452,21 @@ class Ui:
             except Exception:
                 pass
         self._settings = None
+        self._show_main()
 
     def _open_help(self) -> None:
         if self._root is None:
             return
-        if self._help is not None:
-            try:
-                self._help.window.lift()
-                return
-            except Exception:
-                self._help = None
-        self._help = HelpWindow(self._root, self.config, self._colours, self._open_about)
+        self._clear_view()
+        self._help = HelpWindow(self._root, self.config, self._colours, self._open_about,
+                                host=self._root, on_back=self._show_main)
 
     def _open_about(self) -> None:
         if self._root is None:
             return
-        if self._about is not None:
-            try:
-                self._about.window.lift()
-                return
-            except Exception:
-                self._about = None
-        self._about = AboutWindow(self._root, self._colours, self.version)
+        self._clear_view()
+        self._about = AboutWindow(self._root, self._colours, self.version,
+                                  host=self._root, on_back=self._open_help)
 
     def _save(self, config: Config, warnings) -> None:
         self.config = config
@@ -513,32 +525,46 @@ class Ui:
 
 
 class _Window:
-    """Shared frame for the three dialogs: header, body, footer."""
+    """One screen of the app: header, body and footer.
 
-    def __init__(self, master, colours, title: str, width: int, height: int, on_close):
+    The same code draws a screen inside the app window (``host`` given) or in
+    its own dialog (``host`` None). The app uses the in-window form, so every
+    screen is the same size and switching screens never opens a second window
+    that can end up behind the first one.
+    """
+
+    def __init__(self, master, colours, title: str, width: int, height: int, on_close,
+                 host=None, on_back=None):
         import tkinter as tk
 
         self._tk = tk
         self.colours = colours
-        self.window = tk.Toplevel(master)
-        self.window.title(title)
-        self.window.configure(bg=colours["window"])
-        self.window.resizable(False, False)
-        try:
-            self.window.overrideredirect(True)
-        except Exception:
-            pass
-        try:
-            screen_w = self.window.winfo_screenwidth()
-            screen_h = self.window.winfo_screenheight()
-        except Exception:
-            screen_w, screen_h = 1280, 800
-        self.window.geometry(
-            "%dx%d+%d+%d" % (width, height, max(0, (screen_w - width) // 2), max(0, (screen_h - height) // 2))
-        )
-        self.window.transient(master)
-        self.window.protocol("WM_DELETE_WINDOW", on_close)
         self._close = on_close
+        self._on_back = on_back
+        self.is_view = host is not None
+        if self.is_view:
+            self.window = tk.Frame(host, bg=colours["window"])
+            self.window.pack(fill="both", expand=True)
+        else:
+            self.window = tk.Toplevel(master)
+            self.window.title(title)
+            self.window.configure(bg=colours["window"])
+            self.window.resizable(False, False)
+            try:
+                self.window.overrideredirect(True)
+            except Exception:
+                pass
+            try:
+                screen_w = self.window.winfo_screenwidth()
+                screen_h = self.window.winfo_screenheight()
+            except Exception:
+                screen_w, screen_h = 1280, 800
+            self.window.geometry(
+                "%dx%d+%d+%d" % (width, height, max(0, (screen_w - width) // 2),
+                                 max(0, (screen_h - height) // 2))
+            )
+            self.window.transient(master)
+            self.window.protocol("WM_DELETE_WINDOW", on_close)
 
         outer = tk.Frame(self.window, bg=colours["window"], highlightthickness=1,
                          highlightbackground=colours["border"])
@@ -564,10 +590,22 @@ class _Window:
     def _drag_to(self, event):
         self.window.geometry("+%d+%d" % (event.x_root - self._drag[0], event.y_root - self._drag[1]))
 
+    def back(self) -> None:
+        """Leave this screen and let the app show the one behind it."""
+        try:
+            if self.is_view:
+                self.window.destroy()
+            else:
+                self.window.destroy()
+        except Exception:
+            pass
+        if self._on_back is not None:
+            self._on_back()
+
 
 class SettingsWindow(_Window):
-    def __init__(self, master, config: Config, on_save, colours, version: str):
-        super().__init__(master, colours, "Settings", 440, 470, self.close)
+    def __init__(self, master, config: Config, on_save, colours, version: str, host=None, on_back=None):
+        super().__init__(master, colours, "Settings", 440, 470, self.close, host=host, on_back=on_back)
         tk = self._tk
         body = self.body
         self.config = config
@@ -660,13 +698,10 @@ class SettingsWindow(_Window):
         self.close()
 
     def close(self) -> None:
-        try:
-            self.window.destroy()
-        except Exception:
-            pass
         parent = getattr(self.on_save, "__self__", None)
         if isinstance(parent, Ui):
             parent._settings = None
+        self.back()
 
 
 def help_entries(shortcut: str) -> tuple:
@@ -689,8 +724,8 @@ def help_entries(shortcut: str) -> tuple:
 
 
 class HelpWindow(_Window):
-    def __init__(self, master, config: Config, colours, on_about):
-        super().__init__(master, colours, "Help", 440, 400, self.close)
+    def __init__(self, master, config: Config, colours, on_about, host=None, on_back=None):
+        super().__init__(master, colours, "Help", 440, 400, self.close, host=host, on_back=on_back)
         tk = self._tk
         body = self.body
         entries = help_entries(_pretty_combo(config.toggle_hotkey))
@@ -707,10 +742,7 @@ class HelpWindow(_Window):
         widgets.FlatButton(self.footer, colours, "Close", self.close).pack(side="right")
 
     def close(self) -> None:
-        try:
-            self.window.destroy()
-        except Exception:
-            pass
+        self.back()
 
 
 def about_rows(version: str) -> tuple:
@@ -731,8 +763,9 @@ def about_rows(version: str) -> tuple:
 
 
 class AboutWindow(_Window):
-    def __init__(self, master, colours, version: str):
-        super().__init__(master, colours, "About CursorisKey", 420, 340, self.close)
+    def __init__(self, master, colours, version: str, host=None, on_back=None):
+        super().__init__(master, colours, "About CursorisKey", 420, 340, self.close,
+                         host=host, on_back=on_back)
         tk = self._tk
         body = self.body
         tk.Label(body, text="CursorisKey", bg=colours["card"], fg=colours["text"],
@@ -749,10 +782,7 @@ class AboutWindow(_Window):
         widgets.FlatButton(self.footer, colours, "Close", self.close).pack(side="right")
 
     def close(self) -> None:
-        try:
-            self.window.destroy()
-        except Exception:
-            pass
+        self.back()
 
 
 def _pretty_combo(combo: str) -> str:
