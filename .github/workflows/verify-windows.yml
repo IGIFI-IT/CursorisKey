@@ -32,6 +32,8 @@ jobs:
 
       - name: Name the file the way a release does
         shell: bash
+        env:
+          PYTHONPATH: src
         run: |
           version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
           cp dist/CursorisKey.exe "dist/CursorisKey-win-${version}.exe"
@@ -40,6 +42,8 @@ jobs:
 
       - name: Run the Windows checks
         shell: bash
+        env:
+          PYTHONPATH: src
         run: |
           version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
           python scripts/verify_windows.py "dist/CursorisKey-win-${version}.exe"

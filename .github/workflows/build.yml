@@ -44,6 +44,8 @@ jobs:
         run: python scripts/build_binary.py
       - name: Name the files with their version
         shell: bash
+        env:
+          PYTHONPATH: src
         run: |
           version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
           echo "VERSION=$version" >> "$GITHUB_ENV"
