@@ -48,8 +48,12 @@ class Ui:
         on_quit: Optional[Callable[[], None]] = None,
         path=None,
         version: str = __version__,
+        close_to_tray: bool = False,
     ):
         self.config = config
+        # With a tray icon the window closes to the tray; without one, closing
+        # the window has to stop the app, or it keeps running out of reach.
+        self.close_to_tray = bool(close_to_tray)
         self.session = session
         self.on_apply = on_apply
         self.on_quit = on_quit
@@ -151,6 +155,49 @@ class Ui:
         self._queue.put(("toggle", None))
 
     # -- the main window ---------------------------------------------------
+    def close_window(self) -> None:
+        """The window's X button: to the tray when there is one, else quit."""
+        if self.close_to_tray:
+            self.hide()
+        else:
+            self.quit()
+
+    def minimise(self) -> None:
+        """The window's minimise button."""
+        if self.close_to_tray:
+            self.hide()
+        elif self._root is not None:
+            try:
+                self._root.iconify()
+            except Exception:
+                self.hide()
+
+    def _retheme(self) -> None:
+        """Redraw the open windows with the theme and accent now in the config."""
+        if self._root is None:
+            return
+        self._colours = palette(self.config.theme, self.config.accent, detect_dark())
+        for dialog in (self._help, self._about):
+            if dialog is not None:
+                try:
+                    dialog.close()
+                except Exception:
+                    pass
+        self._help = None
+        self._about = None
+        for child in list(self._root.winfo_children()):
+            try:
+                child.destroy()
+            except Exception:
+                pass
+        try:
+            self._root.configure(bg=self._colours["window"])
+        except Exception:
+            pass
+        self._build_main(self._root)
+        self._build_indicator(self._root)
+        self._apply_state(self._active)
+
     def _build_main(self, root) -> None:
         tk = self._tk
         colours = self._colours
@@ -158,7 +205,8 @@ class Ui:
         frame.pack(fill="both", expand=True)
         frame.configure(highlightthickness=1, highlightbackground=colours["border"])
 
-        widgets.Header(frame, root, colours, "CursorisKey", on_close=self.hide, on_minimise=self.hide).pack(fill="x")
+        widgets.Header(frame, root, colours, "CursorisKey",
+                       on_close=self.close_window, on_minimise=self.minimise).pack(fill="x")
 
         body = tk.Frame(frame, bg=colours["window"], padx=16, pady=14)
         body.pack(fill="both", expand=True)
@@ -333,8 +381,11 @@ class Ui:
         ok, message = set_autostart(bool(config.launch_at_login))
         if not ok:
             notes.append("start at sign-in: %s" % message)
+        theme_changed = (self._colours != palette(config.theme, config.accent, detect_dark()))
         self._shortcut_chip.configure(text=_pretty_combo(config.toggle_hotkey))
         self._speed.set(config.speed_level)
+        if theme_changed:
+            self._retheme()
         if self.on_apply is not None:
             self.on_apply(config)
         if notes:
@@ -578,27 +629,31 @@ class SettingsWindow(_Window):
             parent._settings = None
 
 
+def help_entries(shortcut: str) -> tuple:
+    """The Help window's questions and answers, for the shortcut in use."""
+    return (
+        (
+            "How do I start or stop cursor control?",
+            "Click Start or press %s, then use the arrow keys to move the pointer. "
+            "Click Stop or press %s again." % (shortcut, shortcut),
+        ),
+        (
+            "How do I change the shortcut?",
+            "Click Change next to Activation shortcut and press the new key combination.",
+        ),
+        (
+            "How do I adjust cursor speed?",
+            "Drag the Cursor speed slider left to slow down or right to speed up.",
+        ),
+    )
+
+
 class HelpWindow(_Window):
     def __init__(self, master, config: Config, colours, on_about):
         super().__init__(master, colours, "Help", 440, 400, self.close)
         tk = self._tk
         body = self.body
-        shortcut = _pretty_combo(config.toggle_hotkey)
-        entries = (
-            (
-                "How do I start or stop cursor control?",
-                "Click Start or press %s, then use the arrow keys to move the pointer. "
-                "Click Stop or press %s again." % (shortcut, shortcut),
-            ),
-            (
-                "How do I change the shortcut?",
-                "Click Change next to Activation shortcut and press the new key combination.",
-            ),
-            (
-                "How do I adjust cursor speed?",
-                "Drag the Cursor speed slider left to slow down or right to speed up.",
-            ),
-        )
+        entries = help_entries(_pretty_combo(config.toggle_hotkey))
         for index, (question, answer) in enumerate(entries):
             tk.Label(body, text=question, bg=colours["card"], fg=colours["text"],
                      font=("Helvetica", 10, "bold"), wraplength=390, justify="left").pack(anchor="w", pady=(0 if index == 0 else 10, 2))
@@ -618,6 +673,23 @@ class HelpWindow(_Window):
             pass
 
 
+def about_rows(version: str) -> tuple:
+    """The About window's lines.
+
+    The creator's name and the two dates are not confirmed, so they stay as the
+    design's placeholders. Inventing them would be worse than leaving them
+    blank, and the project owner asked for placeholders.
+    """
+    return (
+        ("Created by", "[creator name(s)]"),
+        ("Company", "IGIFI IT"),
+        ("Current version", version),
+        ("Created", "[date]"),
+        ("Last updated", "[date]"),
+        ("GitHub project link", "https://github.com/IGIFI-IT/CursorisKey"),
+    )
+
+
 class AboutWindow(_Window):
     def __init__(self, master, colours, version: str):
         super().__init__(master, colours, "About CursorisKey", 420, 340, self.close)
@@ -625,14 +697,7 @@ class AboutWindow(_Window):
         body = self.body
         tk.Label(body, text="CursorisKey", bg=colours["card"], fg=colours["text"],
                  font=("Helvetica", 18, "bold")).pack(anchor="w", pady=(0, 10))
-        rows = (
-            ("Created by", "IGIFI-IT"),
-            ("Company", "IGIFI IT"),
-            ("Current version", version),
-            ("Created", "December 2026"),
-            ("Last updated", _last_updated()),
-            ("GitHub project link", "https://github.com/IGIFI-IT/CursorisKey"),
-        )
+        rows = about_rows(version)
         for label, value in rows:
             line = tk.Frame(body, bg=colours["card"])
             line.pack(fill="x", pady=3)
@@ -664,10 +729,6 @@ def _pretty_combo(combo: str) -> str:
         else:
             parts.append(name.capitalize())
     return "+".join(parts) or "—"
-
-
-def _last_updated() -> str:
-    return "December 2026"
 
 
 def speed_for(level: int) -> float:
