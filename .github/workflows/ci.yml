@@ -1,5 +1,10 @@
 name: CI
 
+# macOS is not in this matrix: GitHub cancels the macOS runners on this account
+# (the jobs sit for ~20 minutes and are then cancelled), which turned every run
+# red for a reason that has nothing to do with the code. The macOS check lives in
+# macos.yml, which runs when someone asks for it.
+
 on:
   push:
     branches: [main]
@@ -13,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v4
@@ -31,13 +36,13 @@ jobs:
     name: smoke test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # Blocking on Linux, where Xvfb gives the check a real pointer and a real
-    # listener. On Windows and macOS the runner may not allow either, so a
-    # failure there is reported but does not stop the build.
+    # listener. On Windows the runner may not allow either, so a failure there
+    # is reported but does not stop the build.
     continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
