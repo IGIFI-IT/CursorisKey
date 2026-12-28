@@ -30,6 +30,10 @@ jobs:
   smoke:
     name: smoke test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # Blocking on Linux, where Xvfb gives the check a real pointer and a real
+    # listener. On Windows and macOS the runner may not allow either, so a
+    # failure there is reported but does not stop the build.
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
