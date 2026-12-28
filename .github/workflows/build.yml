@@ -97,16 +97,30 @@ jobs:
           body: |
             CursorisKey: control the mouse cursor with the keyboard.
 
+            What changed in this release:
+
+            * The keyboard keeps working while the app is running (#18)
+            * The main window stays in front and gets a taskbar icon (#15)
+            * The tray icon brings the main window back (#11)
+            * One window for every screen, with Settings, Help and About inside it (#12)
+            * A shortcut can use up to three keys, including Ctrl, Alt and Shift (#10)
+            * The speed slider drags smoothly, and the theme colours are visible (#17)
+            * Windows builds carry their version in the file name (#8)
+            * The Windows file has real version and product properties (#16)
+            * The antivirus reports are documented, and the build is not packed (#9)
+            * No update system and no update controls (#13)
+            * A README that explains the first run (#2)
+
             Download the file for your system:
 
-            * **Windows** - `CursorisKey-windows-x86_64.exe`. Run it; Windows may
-              show a SmartScreen warning because the build is not code signed.
+            * **Windows** - `CursorisKey-win-0.2.5.exe`. Run it; Windows may show
+              a SmartScreen warning because the build is not code signed.
             * **macOS** - `CursorisKey-macos.zip`. Unzip, then open
               `CursorisKey.app`. The first launch needs Accessibility and Input
               Monitoring permissions: System Settings -> Privacy & Security.
               If macOS refuses to open it, run
               `xattr -dr com.apple.quarantine CursorisKey.app`.
-            * **Linux** - `CursorisKey-linux-x86_64`. `chmod +x` it and run it;
+            * **Linux** - `CursorisKey-linux-0.2.5`. `chmod +x` it and run it;
               it needs an X11 session (Wayland cannot move the pointer).
 
             If the macOS file is missing from this release, GitHub did not give
