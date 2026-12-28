@@ -118,6 +118,9 @@ class Ui:
         y = max(0, (root.winfo_screenheight() - height) // 2 - 40)
         root.geometry("%dx%d+%d+%d" % (width, height, x, y))
         self._build_indicator(root)
+        # Tk writes its own styles when it maps the window, so the taskbar
+        # style has to be applied again once the window is really on screen.
+        root.after(0, lambda: winstyle.apply_style(root, winwindow.with_appwindow))
         self.available = True
         root.after(50, self._drain)
         return True
@@ -147,6 +150,10 @@ class Ui:
         """Bring the main window back and put it in front of everything else."""
         if self._root is None:
             return
+        try:
+            winstyle.apply_style(self._root, winwindow.with_appwindow)
+        except Exception:
+            pass
         try:
             self._root.deiconify()
             # lift() alone is not enough on Windows: the window can come back

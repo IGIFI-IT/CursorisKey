@@ -55,9 +55,6 @@ def apply_style(window, transform) -> bool:
         if wanted == current:
             return True
         user32.SetWindowLongPtrW(ctypes.c_void_p(handle), GWL_EXSTYLE, wanted)
-        # The shell only picks up the change when the window is hidden again.
-        window.withdraw()
-        window.deiconify()
         return True
     except Exception as exc:  # pragma: no cover - Windows only
         LOGGER.info("could not change the window style: %s", exc)
