@@ -37,6 +37,13 @@ def main() -> int:
         "pystray",
         "--noupx",  # packed executables get flagged by antivirus heuristics
     ]
+    # The artwork: the executable's own icon and the images the windows show.
+    icon = ROOT / "packaging" / "icon.ico"
+    if sys.platform in ("win32", "darwin") and icon.exists():
+        args.extend(["--icon", str(icon)])
+    assets = ROOT / "src" / "cursoriskey" / "assets"
+    if assets.is_dir():
+        args.extend(["--add-data", "%s%s%s" % (assets, ";" if sys.platform == "win32" else ":", "cursoriskey/assets")])
     if sys.platform in ("win32", "darwin"):
         args.append("--windowed")
     if sys.platform == "win32":

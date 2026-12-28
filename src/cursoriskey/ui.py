@@ -22,7 +22,7 @@ from . import __version__
 from .autostart import is_enabled as autostart_enabled, set_enabled as set_autostart
 from .config import Config, config_path, save, speed_for_level
 from .theme import ACCENT_ORDER, detect_dark, palette
-from . import winstyle, winwindow
+from . import artwork, winstyle, winwindow
 
 
 class _LazyWidgets:
@@ -95,6 +95,12 @@ class Ui:
         self._tk = tk
         self._root = root
         root.title("CursorisKey")
+        icon = artwork.photo("icon-32.png", master=root)
+        if icon is not None:
+            try:
+                root.iconphoto(True, icon)
+            except Exception:
+                pass
         try:
             root.overrideredirect(True)  # the design has its own header
         except Exception:
@@ -774,6 +780,9 @@ class AboutWindow(_Window):
                          host=host, on_back=on_back)
         tk = self._tk
         body = self.body
+        mark = artwork.photo("icon-64.png", master=body)
+        if mark is not None:
+            tk.Label(body, image=mark, bg=colours["card"], bd=0).pack(anchor="w", pady=(0, 8))
         tk.Label(body, text="CursorisKey", bg=colours["card"], fg=colours["text"],
                  font=("Helvetica", 18, "bold")).pack(anchor="w", pady=(0, 10))
         rows = about_rows(version)

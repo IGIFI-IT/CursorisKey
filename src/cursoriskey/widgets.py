@@ -16,14 +16,20 @@ class Header(tk.Frame):
         super().__init__(master, bg=colours["header"])
         self.window = window
         self._drag = (0, 0)
-        self.icon = tk.Label(
-            self,
-            text=icon_text,
-            bg=colours["accent"],
-            fg="#ffffff",
-            width=2,
-            font=("Helvetica", 9, "bold"),
-        )
+        from . import artwork
+
+        mark = artwork.photo("icon-32.png", master=self)
+        if mark is not None:
+            self.icon = tk.Label(self, image=mark, bg=colours["header"], bd=0)
+        else:
+            self.icon = tk.Label(
+                self,
+                text=icon_text,
+                bg=colours["accent"],
+                fg="#ffffff",
+                width=2,
+                font=("Helvetica", 9, "bold"),
+            )
         self.icon.pack(side="left", padx=(12, 8), pady=10)
         self.title = tk.Label(self, text=title, bg=colours["header"], fg=colours["text"],
                               font=("Helvetica", 11, "bold"))
