@@ -49,3 +49,29 @@ def test_a_new_speed_reaches_the_engine():
     session.apply_config(make_session(speed_level=3).config)
     fast = session.engine.calculator
     assert fast is not slow
+
+
+def test_the_keys_held_while_the_speed_changes_keep_moving_the_pointer():
+    """The client's report: dragging the slider stopped the arrow keys.
+
+    The real engine forgets which keys are down when the mode is switched off
+    and on again, and no new key press arrives while the arrow is still held,
+    so the pointer sat still. A speed change has to leave both alone.
+    """
+    from tests.helpers import Clock, build_session
+
+    clock = Clock()
+    session, backend, clock = build_session(clock=clock)
+    session.set_active(True)
+    session.press("right", now=clock.now)
+
+    faster, _ = Config.from_dict({"speed_level": 10}, platform="linux")
+    session.apply_config(faster)
+
+    assert session.active is True
+    assert "right" in session.engine.keys, "the held arrow key was dropped"
+
+    before = backend.position()
+    clock.advance(0.1)
+    session.tick(now=clock.now)
+    assert backend.position() != before, "the pointer did not move after the speed change"

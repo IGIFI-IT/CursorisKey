@@ -42,10 +42,14 @@ class Session:
         self._quit_requested = False
 
     def apply_config(self, config) -> None:
-        """Rebuild the hotkeys and bindings after the config changed."""
-        was_active = self.active
-        if was_active:
-            self.set_active(False)
+        """Rebuild the hotkeys and bindings after the config changed.
+
+        The mode and the keys the user is holding stay exactly as they are. A
+        speed change arrives while an arrow key is down, and switching the mode
+        off and on again clears the keys the engine is tracking: the pointer
+        then stops until the arrow key is released and pressed again, which
+        looks exactly like a broken keyboard.
+        """
         self.config = config
         self._toggle = ComboLatch(config.toggle_hotkey)
         self._quit = ComboLatch(config.quit_hotkey)
@@ -54,14 +58,7 @@ class Session:
         )
         self._exit_keys = {normalize(combo) for combo in as_combo_list(config.exit_key)}
         self.engine.calculator = StepCalculator(config)
-        # A settings change must not switch the mode off behind the user's
-        # back: dragging the speed slider would stop the arrows from moving
-        # the pointer, which looks exactly like a broken keyboard.
-        if was_active:
-            self.set_active(True)
         self.engine.tick_hz = max(1, int(config.tick_hz))
-        if was_active:
-            self.set_active(True)
 
     @property
     def pressed(self) -> Set[str]:

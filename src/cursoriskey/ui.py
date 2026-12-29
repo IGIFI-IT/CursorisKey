@@ -234,7 +234,6 @@ class Ui:
         """Redraw the open windows with the theme and accent now in the config."""
         if self._root is None:
             return
-        self._colours = palette(self.config.theme, self.config.accent, detect_dark())
         for dialog in (self._help, self._about):
             if dialog is not None:
                 try:
@@ -243,6 +242,12 @@ class Ui:
                     pass
         self._help = None
         self._about = None
+        draft = self._settings.draft() if self._settings is not None else None
+        was_settings = self._settings is not None
+        self._colours = palette(self.config.theme, self.config.accent, detect_dark())
+        if was_settings:
+            self._rebuild_settings(self.config, draft)
+            return
         for child in list(self._root.winfo_children()):
             try:
                 child.destroy()
@@ -255,6 +260,75 @@ class Ui:
         self._build_main(self._root)
         self._build_indicator(self._root)
         self._apply_state(self._active)
+        self._resize_root(442)
+
+    def _resize_root(self, height: int) -> None:
+        """Keep the one window at its width and centre, but as tall as the screen needs."""
+        if self._root is None:
+            return
+        try:
+            x = self._root.winfo_x()
+            y = self._root.winfo_y()
+            self._root.geometry("418x%d+%d+%d" % (int(height), x, y))
+        except Exception:
+            pass
+
+    def _fit_settings(self) -> None:
+        """Grow the window to the height the Settings screen really needs.
+
+        The screen holds three sections and the theme row, and Windows draws
+        wider and taller text than X11 does; at the main window's 442 pixels
+        the last row was cut off by the footer.
+        """
+        if self._root is None or self._settings is None:
+            return
+        try:
+            self._root.update_idletasks()
+            needed = self._settings.window.winfo_reqheight()
+        except Exception:
+            return
+        self._resize_root(max(442, min(int(needed), 900)))
+
+    def _rebuild_settings(self, config: Config, draft=None) -> None:
+        """Draw the Settings screen again, with the colours now in use."""
+        if self._root is None:
+            return
+        if self._settings is not None:
+            try:
+                self._settings.window.destroy()
+            except Exception:
+                pass
+            self._settings = None
+        for child in list(self._root.winfo_children()):
+            try:
+                child.destroy()
+            except Exception:
+                pass
+        try:
+            self._root.configure(bg=self._colours["window"])
+        except Exception:
+            pass
+        self._settings = SettingsWindow(
+            self._root, config, self._save, self._colours, self.version,
+            host=self._root, on_back=self._show_main, draft=draft,
+            on_preview=self._preview_theme,
+        )
+        self._build_indicator(self._root)
+        self._apply_state(self._active)
+        self._fit_settings()
+
+    def _preview_theme(self, theme: str, accent: str) -> None:
+        """Show the picked theme and colour at once, without saving them yet."""
+        if (theme, accent) == (self.config.theme, self.config.accent):
+            return
+        draft = self._settings.draft() if self._settings is not None else None
+        if draft is not None:
+            draft.update({"theme": theme, "accent": accent})
+        self._colours = palette(theme, accent, detect_dark())
+        preview, _ = Config.from_dict(
+            {**self.config.to_dict(), "theme": theme, "accent": accent}, platform=sys.platform
+        )
+        self._rebuild_settings(preview, draft)
 
     def _build_main(self, root) -> None:
         """The main screen, laid out like the approved design."""
@@ -512,13 +586,16 @@ class Ui:
         self._clear_view()
         self._build_main(self._root)
         self._apply_state(self._active)
+        self._resize_root(442)
 
     def _open_settings(self) -> None:
         if self._root is None:
             return
         self._clear_view()
         self._settings = SettingsWindow(self._root, self.config, self._save, self._colours,
-                                       self.version, host=self._root, on_back=self._show_main)
+                                       self.version, host=self._root, on_back=self._show_main,
+                                       on_preview=self._preview_theme)
+        self._fit_settings()
 
     def _close_settings(self) -> None:
         if self._settings is not None:
@@ -684,7 +761,8 @@ class _Window:
 
 
 class SettingsWindow(_Window):
-    def __init__(self, master, config: Config, on_save, colours, version: str, host=None, on_back=None):
+    def __init__(self, master, config: Config, on_save, colours, version: str, host=None,
+                 on_back=None, draft=None, on_preview=None):
         super().__init__(master, colours, "Settings", 418, 442, self.close, host=host, on_back=on_back)
         tk = self._tk
         body = self.body
@@ -692,6 +770,7 @@ class SettingsWindow(_Window):
         self.on_save = on_save
         self.version = version
         self._new_shortcut = None
+        self._on_preview = on_preview
 
         def section(text: str, first: bool = False) -> None:
             widgets.Section(body, colours, text).pack(fill="x", pady=(0 if first else 6, 2))
@@ -737,7 +816,8 @@ class SettingsWindow(_Window):
         self._theme.pack(anchor="w")
 
         accent = row("Accent color", top=8)
-        self._accent = widgets.Swatches(accent, colours, config.accent, ACCENT_ORDER)
+        self._accent = widgets.Swatches(accent, colours, config.accent, ACCENT_ORDER,
+                                        command=self._accent_picked)
         self._accent.pack(side="right")
 
         widgets.Button(self.footer, colours, "Save", self.save, primary=True,
@@ -745,9 +825,57 @@ class SettingsWindow(_Window):
         widgets.Button(self.footer, colours, "Cancel", self.close, height=30,
                        font_size=11).pack(side="right", padx=(0, 8))
 
+        if draft:
+            self._restore(draft)
+
+    # -- the draft the user is editing ------------------------------------
+    def draft(self) -> dict:
+        """What the screen holds right now, saved or not.
+
+        The window is redrawn when a theme is picked, and this is what it is
+        redrawn with, so a half-finished edit is not thrown away.
+        """
+        return {
+            "speed_level": int(self._slider.get()),
+            "theme": self._theme.theme,
+            "accent": self._accent.value,
+            "launch_at_login": bool(self._autostart.value),
+            "start_minimized": bool(self._minimized.value),
+            "toggle_hotkey": self._new_shortcut or self.config.toggle_hotkey,
+        }
+
+    def _restore(self, draft: dict) -> None:
+        speed = draft.get("speed_level")
+        if speed is not None:
+            self._slider.set(int(speed))
+            self._speed_value.set(int(speed))
+        if draft.get("launch_at_login") is not None:
+            self._autostart.set(bool(draft["launch_at_login"]))
+        if draft.get("start_minimized") is not None:
+            self._minimized.set(bool(draft["start_minimized"]))
+        shortcut = draft.get("toggle_hotkey")
+        if shortcut:
+            self._chip.set_text(_pretty_combo(shortcut))
+            if shortcut != self.config.toggle_hotkey:
+                self._new_shortcut = shortcut
+        if draft.get("theme"):
+            self._theme.set(str(draft["theme"]), str(draft.get("accent") or self._accent.value))
+        if draft.get("accent"):
+            self._accent.set(str(draft["accent"]))
+
     def _theme_picked(self, theme: str, accent: str) -> None:
         """A theme card sets the theme; the accent row stays a separate choice."""
         self._theme.theme = theme
+        self._preview(theme, self._accent.value)
+
+    def _accent_picked(self, accent: str) -> None:
+        """The accent dots recolour the app at once, like the theme cards."""
+        self._accent.value = accent
+        self._preview(self._theme.theme, accent)
+
+    def _preview(self, theme: str, accent: str) -> None:
+        if self._on_preview is not None:
+            self._on_preview(theme, accent)
 
     def _capture(self) -> None:
         self._chip.set_text("Press a key...")
@@ -806,6 +934,15 @@ def help_entries(shortcut: str) -> tuple:
         (
             "The keyboard seems to stop working.",
             "Press Ctrl+Alt+Q to quit at any time, then start the app again.",
+        ),
+        (
+            "Windows says the app is a virus.",
+            "The app is not signed, so Windows Defender sometimes flags it on first "
+            "run. Click More info on the warning, then Run anyway. If Defender has "
+            "already removed the file, open Windows Security, Virus and threat "
+            "protection, Protection history, find the CursorisKey item, choose "
+            "Actions and Allow on device. The folder build (the .zip) is a way round "
+            "it if the single file keeps being removed.",
         ),
     )
 

@@ -111,11 +111,15 @@ class Application:
             )
 
     def apply_config(self, config: Config) -> None:
+        before = suppression_keys(self.config)
         self.config = config
         self.session.apply_config(config)
         self.engine.calculator = StepCalculator(config)
         self.engine.tick_hz = config.tick_hz
-        if self.suppressor is not None:
+        # Restarting the keyboard hook throws away the keys it is holding, so
+        # it only happens when the keys it swallows really changed. A speed
+        # change must not stop the arrow keys the user is pressing.
+        if self.suppressor is not None and suppression_keys(config) != before:
             was_active = self.session.active
             self.suppressor.stop()
             self._start_suppression()

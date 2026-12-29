@@ -180,3 +180,67 @@ def test_accent_dots_pick_an_accent(root):
     root.update()
     assert picked == ["teal"]
     dots.destroy()
+
+
+# -- the shortcut chip shows the whole combination ------------------------
+def test_the_shortcut_chip_grows_to_fit_a_multi_key_combination(root):
+    """The client's report: Ctrl+Shift+P was cut off in the narrow chip."""
+    from cursoriskey import widgets
+
+    chip = widgets.Chip(root, colours(), "F8", height=28)
+    chip.pack()
+    root.update_idletasks()
+    narrow = int(chip["width"])
+    assert narrow >= 44
+
+    chip.set_text("Ctrl+Shift+P")
+    root.update_idletasks()
+    wide = int(chip["width"])
+    assert wide > narrow, "the chip kept its width and cut the combination off"
+
+    import tkinter.font as tkfont
+
+    needed = tkfont.Font(font=widgets.font(chip.font_size)).measure("Ctrl+Shift+P")
+    assert wide >= needed, "the chip is still narrower than the text it holds"
+
+
+def test_the_settings_screen_previews_a_picked_theme(root):
+    """Picking a theme has to reach the window at once, not wait for Save."""
+    from cursoriskey.config import Config
+    from cursoriskey.ui import SettingsWindow
+
+    config, _ = Config.from_dict({}, platform="linux")
+    seen = []
+    window = SettingsWindow(
+        root, config, lambda *_args: None, colours(), "0.2.7",
+        on_preview=lambda theme, accent: seen.append((theme, accent)),
+    )
+    try:
+        window._theme_picked("red", "blue")
+        assert seen == [("red", "blue")], "picking a theme told nobody"
+        window._accent_picked("teal")
+        assert seen[-1] == ("red", "teal"), "picking a colour told nobody"
+        draft = window.draft()
+        assert draft["theme"] == "red" and draft["accent"] == "teal"
+    finally:
+        window.window.destroy()
+
+
+def test_the_settings_screen_keeps_an_unsaved_edit_when_it_is_redrawn(root):
+    """A theme preview redraws the screen; the half-finished edit must survive."""
+    from cursoriskey.config import Config
+    from cursoriskey.ui import SettingsWindow
+
+    config, _ = Config.from_dict({"speed_level": 4}, platform="linux")
+    first = SettingsWindow(root, config, lambda *_args: None, colours(), "0.2.7")
+    first._slider.set(9)
+    draft = first.draft()
+    first.window.destroy()
+
+    second = SettingsWindow(root, config, lambda *_args: None, colours(), "0.2.7",
+                            draft=draft)
+    try:
+        assert second._slider.get() == 9, "the unsaved speed was thrown away"
+        assert second.draft()["speed_level"] == 9
+    finally:
+        second.window.destroy()

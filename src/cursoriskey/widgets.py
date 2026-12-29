@@ -230,7 +230,16 @@ class Chip(tk.Canvas):
                          font=font(self.font_size))
 
     def set_text(self, text: str) -> None:
+        """Change the label, widening the chip so the whole text fits.
+
+        A shortcut such as Ctrl+Shift+P is much wider than F8, and a chip that
+        keeps its first width cuts it off.
+        """
         self.text = text
+        measure = tkfont.Font(font=font(self.font_size))
+        needed = max(44, measure.measure(text) + 26)
+        if int(self["width"]) != needed:
+            self.configure(width=needed)
         self._draw()
 
 
@@ -467,11 +476,11 @@ class Swatches(tk.Canvas):
 
 
 class Section(tk.Label):
-    """The small grey heading above a group of settings."""
+    """The small heading above a group of settings."""
 
     def __init__(self, master, colours, text: str, bg: Optional[str] = None):
-        super().__init__(master, text=text, bg=bg or colours["card"], fg=colours["faint"],
-                         font=font(11), anchor="w")
+        super().__init__(master, text=text, bg=bg or colours["card"], fg=colours["muted"],
+                         font=font(11, "bold"), anchor="w")
 
 
 class Label(tk.Label):
