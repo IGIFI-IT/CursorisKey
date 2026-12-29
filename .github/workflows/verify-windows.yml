@@ -8,7 +8,7 @@ name: Verify on Windows
 
 on:
   push:
-    branches: ["qa/windows-verification"]
+    branches: ["qa/**"]
   workflow_dispatch:
 
 jobs:
