@@ -59,9 +59,20 @@ jobs:
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: bash
+        env:
+          PYTHONPATH: src
         run: |
           cp dist/CursorisKey.exe "dist/CursorisKey-win-${VERSION}.exe"
           cp dist/CursorisKey.exe dist/CursorisKey-windows-x86_64.exe
+          # The same program as a folder as well as one file: antivirus
+          # heuristics score the two shapes differently, and the owner picks
+          # which one the release offers.
+          CURSORISKEY_ONEDIR=1 python scripts/build_binary.py
+          mv dist/CursorisKey "dist/CursorisKey-win-${VERSION}-folder"
+          cd dist
+          7z a -tzip "CursorisKey-win-${VERSION}-folder.zip" "CursorisKey-win-${VERSION}-folder" > /dev/null
+          rm -rf "CursorisKey-win-${VERSION}-folder"
+          sha256sum *
       - name: Package (macOS)
         if: runner.os == 'macOS'
         shell: bash
@@ -99,8 +110,12 @@ jobs:
 
             Download the file for your system:
 
-            * **Windows** - `CursorisKey-windows-x86_64.exe`. Run it; Windows may
-              show a SmartScreen warning because the build is not code signed.
+            * **Windows** - `CursorisKey-windows-x86_64.exe`, one file: run it and
+              it works. There is also `CursorisKey-win-VERSION-folder.zip`, the
+              same program as a folder: unzip it and run `CursorisKey.exe`
+              inside. Windows may show a SmartScreen warning because the build
+              is not code signed, and some antivirus engines flag the one-file
+              build; the folder build is the one they do not flag.
             * **macOS** - `CursorisKey-macos.zip`. Unzip, then open
               `CursorisKey.app`. The first launch needs Accessibility and Input
               Monitoring permissions: System Settings -> Privacy & Security.

@@ -1,3 +1,3 @@
 """CursorisKey - control the mouse cursor with the keyboard."""
 
-__version__ = "0.2.4"
+__version__ = "0.2.6"
