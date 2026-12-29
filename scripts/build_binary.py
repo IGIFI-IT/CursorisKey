@@ -10,6 +10,7 @@ compile.
 
 from __future__ import annotations
 
+import os
 import platform
 import subprocess
 import sys
@@ -20,13 +21,17 @@ sys.path.insert(0, str(ROOT / "src"))
 
 
 def main() -> int:
+    # A one-file build unpacks itself into a temporary folder on every run. That
+    # self-extracting bootloader is one of the shapes antivirus heuristics score
+    # highest, so a folder build can be asked for with CURSORISKEY_ONEDIR=1.
+    one_file = os.environ.get("CURSORISKEY_ONEDIR", "") not in ("1", "true", "yes")
     args = [
         sys.executable,
         "-m",
         "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onefile",
+        "--onefile" if one_file else "--onedir",
         "--name",
         "CursorisKey",
         "--paths",
@@ -65,8 +70,12 @@ def main() -> int:
         built = ROOT / "dist" / "CursorisKey.app"
     elif sys.platform == "win32":
         built = ROOT / "dist" / "CursorisKey.exe"
+        if not one_file and not built.exists():
+            built = ROOT / "dist" / "CursorisKey" / "CursorisKey.exe"
     else:
         built = ROOT / "dist" / "CursorisKey"
+        if not one_file and not built.exists():
+            built = ROOT / "dist" / "CursorisKey" / "CursorisKey"
     if not built.exists():
         print("the build finished but %s is missing" % built, file=sys.stderr)
         return 1

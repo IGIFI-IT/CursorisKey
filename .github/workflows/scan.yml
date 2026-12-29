@@ -33,14 +33,23 @@ jobs:
         shell: bash
         env:
           PYTHONPATH: src
-        run: python scripts/build_binary.py
+        run: |
+          python scripts/build_binary.py
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          mkdir -p scan
+          cp dist/CursorisKey.exe "scan/CursorisKey-win-${version}-onefile.exe"
 
       - name: Build the folder shape
         shell: bash
         env:
           PYTHONPATH: src
           CURSORISKEY_ONEDIR: "1"
-        run: python scripts/build_binary.py
+        run: |
+          python scripts/build_binary.py
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          cp "dist/CursorisKey/CursorisKey.exe" "scan/CursorisKey-win-${version}-folder-exe.exe"
+          cd dist
+          7z a -tzip "../scan/CursorisKey-win-${version}-folder.zip" CursorisKey > /dev/null
 
       - name: Name and package both shapes
         shell: bash
@@ -49,12 +58,6 @@ jobs:
         run: |
           version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          mkdir -p scan
-          cp dist/CursorisKey.exe "scan/CursorisKey-win-${version}-onefile.exe"
-          cp "dist/CursorisKey/CursorisKey.exe" "scan/CursorisKey-win-${version}-folder-exe.exe"
-          cd dist
-          7z a -tzip "../scan/CursorisKey-win-${version}-folder.zip" CursorisKey > /dev/null
-          cd ..
           ls -l scan
           cd scan
           sha256sum * | tee ../SHA256SUMS.txt
