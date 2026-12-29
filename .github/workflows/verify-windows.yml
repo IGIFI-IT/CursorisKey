@@ -56,6 +56,11 @@ jobs:
           version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
           python scripts/verify_windows.py "dist/CursorisKey-win-${version}.exe"
 
+      - name: Show the report on the run page
+        if: always()
+        shell: bash
+        run: python scripts/windows_summary.py >> "$GITHUB_STEP_SUMMARY"
+
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@v4
