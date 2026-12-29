@@ -293,18 +293,19 @@ class Ui:
         # taskbar entry, so put it back straight away.
         self._apply_taskbar_style()
 
-    def _fit_settings(self) -> None:
-        """Grow the window to the height the Settings screen really needs.
+    def _fit_view(self, view=None) -> None:
+        """Grow the window to the height the open screen really needs.
 
-        The screen holds three sections and the theme row, and Windows draws
-        wider and taller text than X11 does; at the main window's 442 pixels
-        the last row was cut off by the footer.
+        Settings holds three sections and the theme row, and Help holds five
+        answers; Windows draws wider and taller text than X11 does, so at the
+        main window's 442 pixels the last row was cut off by the footer.
         """
-        if self._root is None or self._settings is None:
+        view = view if view is not None else self._settings
+        if self._root is None or view is None:
             return
         try:
             self._root.update_idletasks()
-            needed = self._settings.window.winfo_reqheight()
+            needed = view.window.winfo_reqheight()
         except Exception:
             return
         self._resize_root(max(442, min(int(needed), 900)))
@@ -335,7 +336,7 @@ class Ui:
         )
         self._build_indicator(self._root)
         self._apply_state(self._active)
-        self._fit_settings()
+        self._fit_view()
 
     def _preview_theme(self, theme: str, accent: str) -> None:
         """Show the picked theme and colour at once, without saving them yet."""
@@ -615,7 +616,7 @@ class Ui:
         self._settings = SettingsWindow(self._root, self.config, self._save, self._colours,
                                        self.version, host=self._root, on_back=self._show_main,
                                        on_preview=self._preview_theme)
-        self._fit_settings()
+        self._fit_view()
 
     def _close_settings(self) -> None:
         if self._settings is not None:
@@ -632,6 +633,7 @@ class Ui:
         self._clear_view()
         self._help = HelpWindow(self._root, self.config, self._colours, self._open_about,
                                 host=self._root, on_back=self._show_main)
+        self._fit_view(self._help)
 
     def _open_about(self) -> None:
         if self._root is None:
@@ -639,6 +641,7 @@ class Ui:
         self._clear_view()
         self._about = AboutWindow(self._root, self._colours, self.version,
                                   host=self._root, on_back=self._open_help)
+        self._fit_view(self._about)
 
     def _save(self, config: Config, warnings) -> None:
         self.config = config
