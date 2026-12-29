@@ -101,7 +101,10 @@ jobs:
       - name: List the assets
         run: ls -la assets
       - name: Write the checksums
-        run: cd assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: |
+          cd assets
+          find . -maxdepth 1 -type f -exec sha256sum {} + | sed 's| \./| |' | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: assets/*
