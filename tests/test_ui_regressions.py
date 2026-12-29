@@ -53,21 +53,21 @@ def test_help_answers_the_common_questions():
 
 
 # -- About keeps the placeholders the design asks for --------------------
-def test_about_shows_placeholders_not_invented_values():
+def test_about_shows_the_builds_own_values():
+    """The design asks for real values, so none of these may be a placeholder."""
     rows = dict(about_rows("1.2.3"))
-    assert rows["Created by"] == "[creator name(s)]"
-    assert rows["Created"] == "[date]"
-    assert rows["Last updated"] == "[date]"
     assert rows["Company"] == "IGIFI IT"
     assert rows["Current version"] == "1.2.3"
     assert rows["GitHub project link"] == "https://github.com/IGIFI-IT/CursorisKey"
+    for key in ("Created", "Last updated"):
+        assert rows[key], key
+        assert "[" not in rows[key], key
 
 
-def test_about_does_not_claim_a_creator_name():
+def test_about_claims_no_creator_name():
+    """Nobody told us who wrote it, so the screen must not invent a name."""
     rows = dict(about_rows("1.2.3"))
-    assert "IGIFI" not in rows["Created by"]
-    assert "December" not in rows["Created"]
-    assert "December" not in rows["Last updated"]
+    assert "Created by" not in rows
 
 
 # -- closing the window does not leave the app out of reach --------------
