@@ -1,0 +1,57 @@
+name: AV build
+
+# Builds the Windows executable in the shapes antivirus heuristics score
+# differently, so the VirusTotal count can be compared between them. Builds
+# only: nothing is published.
+
+on:
+  push:
+    branches: ["av/*"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: windows (${{ matrix.shape }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shape: onefile
+            onedir: "0"
+          - shape: onedir
+            onedir: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+      - name: Build
+        shell: bash
+        env:
+          CURSORISKEY_ONEDIR: ${{ matrix.onedir }}
+          PYTHONPATH: src
+        run: python scripts/build_binary.py
+      - name: Name and package
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: |
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          cd dist
+          if [ -f CursorisKey.exe ]; then
+            cp CursorisKey.exe "CursorisKey-win-${version}-${{ matrix.shape }}.exe"
+            ls -l
+          else
+            7z a -tzip "CursorisKey-win-${version}-${{ matrix.shape }}.zip" CursorisKey
+            ls -l
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: av-${{ matrix.shape }}
+          path: dist/*
+          if-no-files-found: error
