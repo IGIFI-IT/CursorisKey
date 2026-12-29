@@ -106,6 +106,14 @@ TINTS: Dict[str, str] = {
 THEME_NAMES = ("light", "dark", "system") + tuple(TINTS)
 
 
+def _blend(colour: str, other: str, amount: float) -> str:
+    """Mix two #rrggbb colours: amount 0 keeps the first, 1 takes the second."""
+    first = [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
+    second = [int(other[i:i + 2], 16) for i in (1, 3, 5)]
+    mixed = [round(a + (b - a) * amount) for a, b in zip(first, second)]
+    return "#%02x%02x%02x" % tuple(mixed)
+
+
 def palette(theme: str, accent: str, system_is_dark: bool = False) -> Dict[str, str]:
     """Return the colour table for a theme name.
 
@@ -119,6 +127,10 @@ def palette(theme: str, accent: str, system_is_dark: bool = False) -> Dict[str, 
         colours = dict(LIGHT)
         colours["window"] = TINTS[name]
         colours["header"] = TINTS[name]
+        # The card sits a shade lighter than the window, so it still reads as
+        # a card instead of a block of the same colour.
+        colours["card_tint"] = _blend(TINTS[name], "#ffffff", 0.55)
+        colours["row_tint"] = _blend(TINTS[name], "#ffffff", 0.75)
         colours["accent"] = ACCENTS.get(name, ACCENTS["blue"])
         colours["name"] = name
         return colours
