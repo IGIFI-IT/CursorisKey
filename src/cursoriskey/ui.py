@@ -120,7 +120,8 @@ class Ui:
         self._build_indicator(root)
         # Tk writes its own styles when it maps the window, so the taskbar
         # style has to be applied again once the window is really on screen.
-        root.after(0, lambda: winstyle.apply_style(root, winwindow.with_appwindow))
+        for delay in (0, 300, 1200):
+            root.after(delay, lambda: winstyle.apply_style(root, winwindow.with_appwindow))
         self.available = True
         root.after(50, self._drain)
         return True

@@ -24,7 +24,12 @@ def _handle(window):
     try:
         import ctypes
 
-        parent = ctypes.WinDLL("user32").GetParent(handle)
+        user32 = ctypes.WinDLL("user32")
+        # Typed, or a 64-bit handle is truncated to 32 bits and the style is
+        # written to a window that does not exist.
+        user32.GetParent.restype = ctypes.c_void_p
+        user32.GetParent.argtypes = [ctypes.c_void_p]
+        parent = user32.GetParent(ctypes.c_void_p(handle))
         return int(parent) if parent else handle
     except Exception:
         return handle
