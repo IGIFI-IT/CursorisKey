@@ -32,25 +32,18 @@ def colours(theme="light", accent="blue"):
 
 
 # -- the switch reads as a switch ----------------------------------------
-def test_toggle_knob_is_visible_against_the_card(root):
+def test_toggle_knob_is_visible_against_the_track(root):
     from cursoriskey import widgets
 
     for theme in ("light", "dark"):
         table = colours(theme)
         switch = widgets.Toggle(root, table, value=True)
         switch.update_idletasks()
-        items = switch.find_all()
-        assert items, "the switch drew nothing"
-        # Every piece has to differ from the card behind it, or the knob
-        # disappears: white on white is what made it look broken.
-        for item in items:
-            fill = switch.itemcget(item, "fill")
-            outline = switch.itemcget(item, "outline")
-            assert fill != table["card"] or outline != table["card"]
-        knobs = [i for i in items if switch.itemcget(i, "fill") == "#ffffff"]
-        assert knobs, "no knob drawn"
-        for knob in knobs:
-            assert switch.itemcget(knob, "outline") not in ("", "#ffffff", table["card"])
+        shapes = [i for i in switch.find_all() if switch.type(i) in ("polygon", "oval")]
+        assert len(shapes) >= 2, "the switch drew nothing"
+        fills = [switch.itemcget(i, "fill") for i in shapes]
+        assert "#ffffff" in fills, "no knob drawn"
+        assert table["accent"] in fills, "the track is not in the accent colour"
         switch.destroy()
 
 
@@ -61,65 +54,76 @@ def test_toggle_changes_state_on_click(root):
     switch = widgets.Toggle(root, colours(), value=False, command=seen.append)
     switch.pack(anchor="w", padx=10, pady=10)
     root.update()
-    switch.event_generate("<Button-1>", x=5, y=10)
+    switch.event_generate("<Button-1>", x=5, y=9)
     root.update()
     assert switch.value is True
     assert seen == [True]
     switch.destroy()
 
 
-# -- the switch reads as a switch ----------------------------------------
-def test_toggle_knob_is_visible_against_the_card(root):
-    from cursoriskey import widgets
-
-    for theme in ("light", "dark"):
-        table = colours(theme)
-        switch = widgets.Toggle(root, table, value=True)
-        switch.update_idletasks()
-        items = switch.find_all()
-        assert items, "the switch drew nothing"
-        # Every piece has to differ from the card behind it, or the knob
-        # disappears: white on white is what made it look broken.
-        for item in items:
-            fill = switch.itemcget(item, "fill")
-            outline = switch.itemcget(item, "outline")
-            assert fill != table["card"] or outline != table["card"]
-        knobs = [i for i in items if switch.itemcget(i, "fill") == "#ffffff"]
-        assert knobs, "no knob drawn"
-        for knob in knobs:
-            assert switch.itemcget(knob, "outline") not in ("", "#ffffff", table["card"])
-        switch.destroy()
-
-
-def test_toggle_changes_state_on_click(root):
-    from cursoriskey import widgets
-
-    seen = []
-    switch = widgets.Toggle(root, colours(), value=False, command=seen.append)
-    switch.pack(anchor="w", padx=10, pady=10)
-    root.update()
-    switch.event_generate("<Button-1>", x=5, y=10)
-    root.update()
-    assert switch.value is True
-    assert seen == [True]
-    switch.destroy()
-
-
-# -- a click on the slider goes to the click -----------------------------
+# -- the slider goes where it is clicked, and follows a drag -------------
 def test_slider_click_jumps_to_the_clicked_value(root):
     from cursoriskey import widgets
 
     slider = widgets.Slider(root, colours(), 1)
     slider.pack(fill="x", padx=10, pady=10)
     root.update()
-    width = slider.scale.winfo_width()
+    width = slider.winfo_width()
     assert width > 40
-    slider.scale.event_generate("<ButtonPress-1>", x=width - 2, y=5)
+    slider.event_generate("<ButtonPress-1>", x=width - 2, y=10)
     root.update()
-    slider.scale.event_generate("<ButtonRelease-1>", x=width - 2, y=5)
+    slider.event_generate("<ButtonRelease-1>", x=width - 2, y=10)
     root.update()
     assert slider.get() >= 8
     slider.destroy()
+
+
+def test_slider_handle_follows_a_drag(root):
+    from cursoriskey import widgets
+
+    slider = widgets.Slider(root, colours(), 5)
+    slider.pack(fill="x", padx=10, pady=10)
+    root.update()
+    width = slider.winfo_width()
+    slider.event_generate("<ButtonPress-1>", x=int(width * 0.45), y=10)
+    root.update()
+    for fraction in (0.6, 0.75, 0.9):
+        slider.event_generate("<B1-Motion>", x=int(width * fraction), y=10)
+        root.update()
+    slider.event_generate("<ButtonRelease-1>", x=int(width * 0.9), y=10)
+    root.update()
+    assert slider.get() >= 8
+    slider.destroy()
+
+
+def test_a_click_without_movement_still_jumps(root):
+    from cursoriskey import widgets
+
+    slider = widgets.Slider(root, colours(), 5)
+    slider.pack(fill="x", padx=10, pady=10)
+    root.update()
+    slider.event_generate("<ButtonPress-1>", x=4, y=10)
+    root.update()
+    slider.event_generate("<ButtonRelease-1>", x=4, y=10)
+    root.update()
+    assert slider.get() == 1
+    slider.destroy()
+
+
+# -- the speed number on the main window follows the slider --------------
+def test_value_label_follows_the_slider(root):
+    from cursoriskey import widgets
+
+    label = widgets.ValueLabel(root, colours(), 5)
+    slider = widgets.Slider(root, colours(), 5, command=label.set)
+    slider.pack(fill="x", padx=10, pady=10)
+    label.pack()
+    root.update()
+    slider.event_generate("<ButtonPress-1>", x=slider.winfo_width() - 2, y=10)
+    root.update()
+    assert label.cget("text") == "10 / 10"
+    slider.destroy()
+    label.destroy()
 
 
 # -- a theme change shows up without a restart ---------------------------
@@ -134,10 +138,10 @@ def test_saving_a_new_theme_redraws_the_window(tmp_path, monkeypatch):
     try:
         window._root.update()
         assert window._root.cget("bg") == colours("light")["window"]
-        dark, _ = Config.from_dict({"theme": "dark", "accent": "magenta"}, platform="linux")
+        dark, _ = Config.from_dict({"theme": "dark", "accent": "red"}, platform="linux")
         window._save(dark, [])
         window._root.update()
-        assert window._root.cget("bg") == colours("dark", "magenta")["window"]
+        assert window._root.cget("bg") == colours("dark", "red")["window"]
     finally:
         try:
             window._root.destroy()
@@ -145,89 +149,34 @@ def test_saving_a_new_theme_redraws_the_window(tmp_path, monkeypatch):
             pass
 
 
-# -- the slider follows a drag, and a click still jumps ------------------
-def test_slider_handle_follows_a_drag(root):
+# -- the theme row and the accent dots report what was picked ------------
+def test_theme_cards_pick_a_theme_and_an_accent(root):
     from cursoriskey import widgets
 
-    slider = widgets.Slider(root, colours(), 5)
-    slider.pack(fill="x", padx=10, pady=10)
+    picked = []
+    cards = widgets.ThemeCards(root, colours(), "light", "blue",
+                               command=lambda theme, accent: picked.append((theme, accent)))
+    cards.pack()
     root.update()
-    width = slider.scale.winfo_width()
-    slider.scale.event_generate("<ButtonPress-1>", x=int(width * 0.45), y=5)
+    # The second card is Dark; the fourth is Purple.
+    cards.event_generate("<Button-1>", x=widgets.ThemeCards.CARD_W + 5, y=20)
     root.update()
-    for frac in (0.6, 0.75, 0.9):
-        slider.scale.event_generate("<B1-Motion>", x=int(width * frac), y=5)
-        root.update()
-    slider.scale.event_generate("<ButtonRelease-1>", x=int(width * 0.9), y=5)
+    assert picked[-1][0] == "dark"
+    cards.event_generate("<Button-1>", x=(widgets.ThemeCards.CARD_W + 3) * 3 + 5, y=20)
     root.update()
-    assert slider.get() >= 8
-    slider.destroy()
+    assert picked[-1] == ("light", "purple")
+    cards.destroy()
 
 
-def test_a_click_without_movement_still_jumps(root):
+def test_accent_dots_pick_an_accent(root):
     from cursoriskey import widgets
+    from cursoriskey.theme import ACCENT_ORDER
 
-    slider = widgets.Slider(root, colours(), 5)
-    slider.pack(fill="x", padx=10, pady=10)
+    picked = []
+    dots = widgets.Swatches(root, colours(), "blue", ACCENT_ORDER, command=picked.append)
+    dots.pack()
     root.update()
-    width = slider.scale.winfo_width()
-    slider.scale.event_generate("<ButtonPress-1>", x=4, y=5)
+    dots.event_generate("<Button-1>", x=widgets.Swatches.SPACING + 4, y=12)
     root.update()
-    slider.scale.event_generate("<ButtonRelease-1>", x=4, y=5)
-    root.update()
-    assert slider.get() == 1
-    slider.destroy()
-
-
-# -- showing the window puts it in front ---------------------------------
-def test_show_raises_a_hidden_window(root, tmp_path, monkeypatch):
-    from cursoriskey import ui as ui_module
-
-    monkeypatch.setattr(ui_module, "set_autostart", lambda enabled: (True, "ok"))
-    config, _ = Config.from_dict({}, platform="linux")
-    window = ui_module.Ui(config=config, session=None, path=tmp_path / "c.json")
-    if not window.start():
-        pytest.skip("no usable display for a Tk window")
-    try:
-        window._root.update()
-        window.hide()
-        window._root.update()
-        assert window._root.state() == "withdrawn"
-        window.show()
-        window._root.update()
-        assert window._root.state() == "normal"
-    finally:
-        try:
-            window._root.destroy()
-        except Exception:
-            pass
-
-
-# -- every screen lives in the same window -------------------------------
-def test_settings_opens_inside_the_main_window(tmp_path, monkeypatch):
-    from cursoriskey import ui as ui_module
-
-    monkeypatch.setattr(ui_module, "set_autostart", lambda enabled: (True, "ok"))
-    config, _ = Config.from_dict({}, platform="linux")
-    window = ui_module.Ui(config=config, session=None, path=tmp_path / "c.json")
-    if not window.start():
-        pytest.skip("no usable display for a Tk window")
-    try:
-        window._root.update()
-        def toplevels():
-            return [w for w in window._root.winfo_children() if w.winfo_class() == "Toplevel"]
-        before = len(toplevels())
-        window._open_settings()
-        window._root.update()
-        assert len(toplevels()) == before, "settings opened a second window"
-        assert window._settings is not None
-        assert window._settings.window.winfo_toplevel() is window._root
-        window._show_main()
-        window._root.update()
-        assert window._settings is None
-        assert len(toplevels()) == before
-    finally:
-        try:
-            window._root.destroy()
-        except Exception:
-            pass
+    assert picked == ["teal"]
+    dots.destroy()

@@ -429,7 +429,7 @@ class Ui:
             return
         self._capturing = True
         self._capture_mods = set()
-        self._shortcut_chip.configure(text="Press a key…")
+        self._shortcut_chip.set_text("Press a key…")
         self._root.bind("<KeyPress>", self._captured_key)
         self._root.bind("<KeyRelease>", self._captured_release)
 
@@ -466,24 +466,24 @@ class Ui:
             return
         if name in MODIFIER_ALIASES.values():
             self._capture_mods.add(name)
-            self._shortcut_chip.configure(text=_pretty_combo(compose_combo(self._capture_mods, "…")))
+            self._shortcut_chip.set_text(_pretty_combo(compose_combo(self._capture_mods, "…")))
             return
         if name == "esc" and not self._capture_mods:
             self._stop_capture()
-            self._shortcut_chip.configure(text=_pretty_combo(self.config.toggle_hotkey))
+            self._shortcut_chip.set_text(_pretty_combo(self.config.toggle_hotkey))
             return
         try:
             combo = compose_combo(self._capture_mods, name)
         except ValueError as exc:
-            self._shortcut_chip.configure(text=str(exc))
+            self._shortcut_chip.set_text(str(exc))
             return
         problem = combo_problem(combo, reserved=[self.config.quit_hotkey])
         if problem:
-            self._shortcut_chip.configure(text=problem)
+            self._shortcut_chip.set_text(problem)
             self._capture_mods = set()
             return
         self._stop_capture()
-        self._shortcut_chip.configure(text=_pretty_combo(combo))
+        self._shortcut_chip.set_text(_pretty_combo(combo))
         self.config, _ = Config.from_dict(
             {**self.config.to_dict(), "toggle_hotkey": combo}, platform=sys.platform
         )
@@ -553,7 +553,7 @@ class Ui:
         if not ok:
             notes.append("start at sign-in: %s" % message)
         theme_changed = (self._colours != palette(config.theme, config.accent, detect_dark()))
-        self._shortcut_chip.configure(text=_pretty_combo(config.toggle_hotkey))
+        self._shortcut_chip.set_text(_pretty_combo(config.toggle_hotkey))
         self._setting_speed = True
         try:
             self._speed.set(config.speed_level)
