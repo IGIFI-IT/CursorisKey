@@ -8,8 +8,8 @@ name: Scan build
 # Builds only: it publishes nothing that stays.
 
 on:
-  push:
-    branches: ["release/*"]
+  # Manual only: a push to a release branch must not put a temporary
+  # prerelease back on the repository.
   workflow_dispatch:
 
 jobs:
