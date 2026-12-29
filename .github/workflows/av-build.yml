@@ -55,3 +55,28 @@ jobs:
           name: av-${{ matrix.shape }}
           path: dist/*
           if-no-files-found: error
+
+  # A temporary prerelease, only so VirusTotal can fetch the file by URL. It is
+  # deleted as soon as the scan has been read.
+  publish:
+    name: temporary prerelease
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Show what is going out
+        run: ls -l assets
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: av-scan-${{ github.run_number }}
+          name: av-scan-${{ github.run_number }}
+          prerelease: true
+          body: |
+            Temporary build used only to give VirusTotal a public URL for the
+            executable. It is deleted as soon as the scan has been read.
+          files: assets/*
