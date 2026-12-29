@@ -395,11 +395,7 @@ class ThemeCards(tk.Canvas):
         self._draw()
 
     def _selected(self, name: str) -> bool:
-        from .theme import ACCENTS
-
-        if name in ("light", "dark"):
-            return self.theme == name
-        return ACCENTS.get(name) == ACCENTS.get(self.accent) and self.theme == "light"
+        return self.theme == name
 
     def _draw(self) -> None:
         self.delete("all")
@@ -418,11 +414,7 @@ class ThemeCards(tk.Canvas):
         index = int(event.x // (self.CARD_W + self.GAP))
         if 0 <= index < len(self.options):
             name = self.options[index][0]
-            if name in ("light", "dark"):
-                self.theme = name
-            else:
-                self.theme = "light"
-                self.accent = name
+            self.theme = name
             self._draw()
             if self.command is not None:
                 self.command(self.theme, self.accent)

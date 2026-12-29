@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Callable, Optional
 
 LOGGER = logging.getLogger(__name__)
@@ -69,7 +70,17 @@ class TrayIcon:
         self._thread = threading.Thread(target=self._run, name="cursoriskey-tray", daemon=True)
         self._thread.start()
         self.available = True
-        return True
+        # pystray only docks the icon once its own loop is running, a moment
+        # after the thread starts. Waiting here is what tells the difference
+        # between "the tray has the icon" and "the tray quietly failed", and
+        # closing the window must not depend on winning that race.
+        for _ in range(30):
+            if self.is_visible():
+                return True
+            time.sleep(0.1)
+        LOGGER.info("the tray icon did not appear; the window is the only way in")
+        self.available = False
+        return False
 
     def _run(self) -> None:
         try:

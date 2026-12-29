@@ -745,8 +745,8 @@ class SettingsWindow(_Window):
                        font_size=11).pack(side="right", padx=(0, 8))
 
     def _theme_picked(self, theme: str, accent: str) -> None:
-        """A theme card sets the theme, and the coloured ones set the accent."""
-        self._accent.set(accent)
+        """A theme card sets the theme; the accent row stays a separate choice."""
+        self._theme.theme = theme
 
     def _capture(self) -> None:
         self._chip.set_text("Press a key...")

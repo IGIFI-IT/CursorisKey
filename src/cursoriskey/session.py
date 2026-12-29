@@ -54,6 +54,11 @@ class Session:
         )
         self._exit_keys = {normalize(combo) for combo in as_combo_list(config.exit_key)}
         self.engine.calculator = StepCalculator(config)
+        # A settings change must not switch the mode off behind the user's
+        # back: dragging the speed slider would stop the arrows from moving
+        # the pointer, which looks exactly like a broken keyboard.
+        if was_active:
+            self.set_active(True)
         self.engine.tick_hz = max(1, int(config.tick_hz))
         if was_active:
             self.set_active(True)

@@ -93,11 +93,35 @@ DARK = {
 }
 
 
+# A coloured theme is the light theme with the window washed in that colour.
+# The design's cards carry these very tints, and the text stays the dark ink.
+TINTS: Dict[str, str] = {
+    "green": "#f0f8f2",
+    "purple": "#f5f0fc",
+    "red": "#fdf1f0",
+    "blue": "#eef5ff",
+    "yellow": "#fff8e5",
+}
+
+THEME_NAMES = ("light", "dark", "system") + tuple(TINTS)
+
+
 def palette(theme: str, accent: str, system_is_dark: bool = False) -> Dict[str, str]:
-    """Return the colour table for a theme name ("light", "dark", "system")."""
+    """Return the colour table for a theme name.
+
+    "system" follows the desktop, "light" and "dark" are the plain ones, and a
+    colour name tints the window while keeping the light theme's text.
+    """
     name = (theme or "system").lower()
     if name == "system":
         name = "dark" if system_is_dark else "light"
+    if name in TINTS:
+        colours = dict(LIGHT)
+        colours["window"] = TINTS[name]
+        colours["header"] = TINTS[name]
+        colours["accent"] = ACCENTS.get(name, ACCENTS["blue"])
+        colours["name"] = name
+        return colours
     colours = dict(DARK if name == "dark" else LIGHT)
     colours["accent"] = ACCENTS.get((accent or "blue").lower(), ACCENTS["blue"])
     colours["name"] = name

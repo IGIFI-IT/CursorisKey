@@ -199,8 +199,10 @@ class Config:
         merged["speed"] = speed_for_level(level)
 
         theme = str(merged["theme"]).lower()
-        if theme not in ("light", "dark", "system"):
-            warnings.append("theme: must be light, dark or system (using system)")
+        from .theme import THEME_NAMES
+
+        if theme not in THEME_NAMES:
+            warnings.append("theme: must be one of %s (using system)" % ", ".join(THEME_NAMES))
             theme = "system"
         merged["theme"] = theme
 
