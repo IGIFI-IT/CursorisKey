@@ -118,13 +118,30 @@ class Ui:
         y = max(0, (root.winfo_screenheight() - height) // 2 - 40)
         root.geometry("%dx%d+%d+%d" % (width, height, x, y))
         self._build_indicator(root)
-        # Tk writes its own styles when it maps the window, so the taskbar
-        # style has to be applied again once the window is really on screen.
-        for delay in (0, 300, 1200):
-            root.after(delay, lambda: winstyle.apply_style(root, winwindow.with_appwindow))
+        # Tk writes its own styles when it maps the window, and again when the
+        # window is resized or shown from the tray, so the taskbar style is
+        # applied on every map and for the first few seconds. A single pass at
+        # start-up sometimes lost the race with Tk on Windows.
+        self._apply_taskbar_style(root)
+        for delay in (0, 300, 1200, 2500, 4000):
+            root.after(delay, lambda: self._apply_taskbar_style(root))
+        try:
+            root.bind("<Map>", lambda _event: self._apply_taskbar_style(root))
+        except Exception:
+            pass
         self.available = True
         root.after(50, self._drain)
         return True
+
+    def _apply_taskbar_style(self, root=None) -> None:
+        """Give the borderless window a normal taskbar entry, again if needed."""
+        root = root if root is not None else self._root
+        if root is None:
+            return
+        try:
+            winstyle.apply_style(root, winwindow.with_appwindow)
+        except Exception:
+            LOGGER.debug("could not set the taskbar style", exc_info=True)
 
     def run(self) -> None:
         if self._root is not None:
@@ -272,6 +289,9 @@ class Ui:
             self._root.geometry("418x%d+%d+%d" % (int(height), x, y))
         except Exception:
             pass
+        # Resizing makes Tk write the window styles again, which drops the
+        # taskbar entry, so put it back straight away.
+        self._apply_taskbar_style()
 
     def _fit_settings(self) -> None:
         """Grow the window to the height the Settings screen really needs.
