@@ -9,6 +9,7 @@ the control it looks like.
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import font as tkfont
 from typing import Callable, Optional
 
 from .controls import slider_value
@@ -49,7 +50,7 @@ class Button(tk.Canvas):
         self.command = command
         self.font_size = font_size
         pad = 14
-        measure = tk.font.Font(font=font(font_size, "bold" if self.kind == "primary" else "normal"))
+        measure = tkfont.Font(font=font(font_size, "bold" if self.kind == "primary" else "normal"))
         needed = measure.measure(text) + (measure.measure(glyph) + 8 if glyph else 0) + pad * 2
         if width:
             needed = max(needed, width * 9 + 16)
@@ -197,10 +198,12 @@ class Pill(tk.Canvas):
         fill = colours["pill_on_bg"] if running else colours["pill_off_bg"]
         text = colours["pill_on_fg"] if running else colours["pill_off_fg"]
         dot = colours["dot_on"] if running else colours["dot_off"]
-        rounded_rect(self, 0, 0, 81, 21, 11, fill=fill, outline=fill)
-        self.create_oval(10, 8, 16, 14, fill=dot, outline=dot)
-        self.create_text(44, 11, text="Running" if running else "Stopped", fill=text,
-                         font=font(10))
+        label = "Running" if running else "Stopped"
+        width = tkfont.Font(font=font(10)).measure(label) + 34
+        self.configure(width=width)
+        rounded_rect(self, 0, 0, width - 1, 21, 11, fill=fill, outline=fill)
+        self.create_oval(11, 8, 17, 14, fill=dot, outline=dot)
+        self.create_text(23, 11, text=label, fill=text, font=font(10), anchor="w")
 
 
 class Chip(tk.Canvas):
@@ -208,7 +211,7 @@ class Chip(tk.Canvas):
 
     def __init__(self, master, colours, text: str, width: int = 4, height: int = 28,
                  bg: Optional[str] = None, font_size: int = 11):
-        measure = tk.font.Font(font=font(font_size))
+        measure = tkfont.Font(font=font(font_size))
         needed = max(44, measure.measure(text) + 26)
         super().__init__(master, width=needed, height=height, bg=bg or colours["card"],
                          highlightthickness=0, bd=0)
@@ -374,7 +377,7 @@ class ValueLabel(tk.Label):
 class ThemeCards(tk.Canvas):
     """The seven theme cards on the Settings screen."""
 
-    CARD_W, CARD_H, GAP = 50, 50, 3
+    CARD_W, CARD_H, GAP = 50, 40, 3
 
     def __init__(self, master, colours, theme: str, accent: str, command=None,
                  bg: Optional[str] = None):
@@ -407,8 +410,8 @@ class ThemeCards(tk.Canvas):
             rounded_rect(self, x, 0, x + self.CARD_W - 1, self.CARD_H - 1, 8,
                          fill=card, outline=edge, width=2 if selected else 1)
             ink = "#ffffff" if name == "dark" else "#252b36"
-            self.create_text(x + self.CARD_W / 2, 15, text=label, fill=ink, font=font(10))
-            self.create_oval(x + self.CARD_W / 2 - 8, 27, x + self.CARD_W / 2 + 8, 43,
+            self.create_text(x + self.CARD_W / 2, 12, text=label, fill=ink, font=font(10))
+            self.create_oval(x + self.CARD_W / 2 - 6, 20, x + self.CARD_W / 2 + 6, 32,
                              fill=dot, outline=self.colours["border"] if dot == "#ffffff" else dot)
 
     def _clicked(self, event) -> None:

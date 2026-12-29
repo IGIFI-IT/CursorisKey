@@ -286,6 +286,10 @@ class Ui:
             card.tag_lower("card")
             card.coords(inner_id, 14, 10)
             card.itemconfigure(inner_id, width=width - 28)
+            # The Start button takes the room the design gives it; Stop keeps
+            # its own width, like the reference.
+            self._start_button.configure(width=max(150, width - 28 - 12 - 99))
+            self._start_button._draw()
 
         card.bind("<Configure>", draw_card)
 
@@ -648,13 +652,13 @@ class _Window:
                          font=widgets.font(11), cursor="hand2", padx=10)
         close.pack(side="right", padx=(0, 8))
         close.bind("<Button-1>", lambda _event: on_close())
-        self.body = tk.Frame(outer, bg=colours["card"], padx=18, pady=16)
-        self.body.pack(fill="both", expand=True)
         footer = tk.Frame(outer, bg=colours["card"])
         footer.pack(fill="x", side="bottom")
         widgets.Divider(footer, colours, bg=colours["card"]).pack(fill="x")
         self.footer = tk.Frame(footer, bg=colours["card"], padx=18, pady=12)
         self.footer.pack(fill="x")
+        self.body = tk.Frame(outer, bg=colours["card"], padx=18, pady=8)
+        self.body.pack(fill="both", expand=True)
         self._drag = (0, 0)
         header.bind("<ButtonPress-1>", self._start_drag)
         header.bind("<B1-Motion>", self._drag_to)
@@ -689,9 +693,9 @@ class SettingsWindow(_Window):
         self._new_shortcut = None
 
         def section(text: str, first: bool = False) -> None:
-            widgets.Section(body, colours, text).pack(fill="x", pady=(0 if first else 16, 8))
+            widgets.Section(body, colours, text).pack(fill="x", pady=(0 if first else 6, 2))
 
-        def row(text: str, top: int = 6):
+        def row(text: str, top: int = 3):
             line = tk.Frame(body, bg=colours["card"])
             line.pack(fill="x", pady=(top, 0))
             tk.Label(line, text=text, bg=colours["card"], fg=colours["text"],
@@ -712,26 +716,26 @@ class SettingsWindow(_Window):
                                       command=self._speed_value.set)
         self._slider.pack(side="left", fill="x", expand=True, padx=(0, 12))
 
-        widgets.Divider(body, colours).pack(fill="x", pady=(16, 0))
+        widgets.Divider(body, colours).pack(fill="x", pady=(12, 0))
 
         section("Startup")
         sign_in = row("Launch at sign-in", top=2)
         self._autostart = widgets.Toggle(sign_in, colours, autostart_enabled())
         self._autostart.pack(side="right")
 
-        minimized = row("Start minimized", top=8)
+        minimized = row("Start minimized", top=6)
         self._minimized = widgets.Toggle(minimized, colours, config.start_minimized)
         self._minimized.pack(side="right")
 
-        widgets.Divider(body, colours).pack(fill="x", pady=(16, 0))
+        widgets.Divider(body, colours).pack(fill="x", pady=(12, 0))
 
         section("Appearance")
-        widgets.Label(body, colours, "Theme", size=12).pack(fill="x", pady=(0, 8))
+        widgets.Label(body, colours, "Theme", size=12).pack(fill="x", pady=(0, 4))
         self._theme = widgets.ThemeCards(body, colours, config.theme, config.accent,
                                          command=self._theme_picked)
         self._theme.pack(anchor="w")
 
-        accent = row("Accent color", top=14)
+        accent = row("Accent color", top=8)
         self._accent = widgets.Swatches(accent, colours, config.accent, ACCENT_ORDER)
         self._accent.pack(side="right")
 
@@ -800,9 +804,7 @@ def help_entries(shortcut: str) -> tuple:
         ),
         (
             "The keyboard seems to stop working.",
-            "Press Ctrl+Alt+Q to quit at any time: it is read even when another "
-            "window has the keyboard. Then start the app again and leave cursor "
-            "control off until you need it.",
+            "Press Ctrl+Alt+Q to quit at any time, then start the app again.",
         ),
     )
 
@@ -816,7 +818,7 @@ class HelpWindow(_Window):
         for index, (question, answer) in enumerate(entries):
             tk.Label(body, text=question, bg=colours["card"], fg=colours["text"],
                      font=widgets.font(12, "bold"), wraplength=380, justify="left",
-                     anchor="w").pack(fill="x", pady=(0 if index == 0 else 14, 4))
+                     anchor="w").pack(fill="x", pady=(0 if index == 0 else 12, 4))
             tk.Label(body, text=answer, bg=colours["card"], fg=colours["muted"],
                      font=widgets.font(11), wraplength=380, justify="left",
                      anchor="w").pack(fill="x")
@@ -854,12 +856,13 @@ class AboutWindow(_Window):
         for label, value in about_rows(version):
             line = tk.Frame(body, bg=colours["card"])
             line.pack(fill="x", pady=6)
-            tk.Label(line, text=label, bg=colours["card"], fg=colours["muted"], width=17,
+            tk.Label(line, text=label, bg=colours["card"], fg=colours["muted"], width=15,
                      anchor="w", font=widgets.font(11)).pack(side="left")
             is_link = str(value).startswith("http")
-            tk.Label(line, text=("%s  ↗" % value) if is_link else value, bg=colours["card"],
+            shown = value.replace("https://", "").replace("http://", "") if is_link else value
+            tk.Label(line, text=("%s  ↗" % shown) if is_link else value, bg=colours["card"],
                      fg=colours["accent"] if is_link else colours["text"], anchor="w",
-                     font=widgets.font(11)).pack(side="left")
+                     font=widgets.font(10 if is_link else 11)).pack(side="left")
         widgets.Button(self.footer, colours, "Return", self.close, height=30,
                        font_size=11).pack(side="right")
 
