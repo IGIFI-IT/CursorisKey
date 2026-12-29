@@ -164,7 +164,7 @@ def test_theme_cards_pick_a_theme_and_an_accent(root):
     assert picked[-1][0] == "dark"
     cards.event_generate("<Button-1>", x=(widgets.ThemeCards.CARD_W + 3) * 3 + 5, y=20)
     root.update()
-    assert picked[-1] == ("light", "purple")
+    assert picked[-1] == ("purple", "blue"), "a coloured card sets the theme itself"
     cards.destroy()
 
 
