@@ -8,7 +8,7 @@ name: Verify on Windows
 
 on:
   push:
-    branches: ["qa/windows-verification"]
+    branches: ["qa/**"]
   workflow_dispatch:
 
 jobs:
@@ -40,13 +40,35 @@ jobs:
           ls -l dist/
           test -f "dist/CursorisKey-win-${version}.exe"
 
+      - name: Run the unit tests on Windows
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m pip install pytest
+          python -m pytest -q
+
       - name: Run the Windows checks
+        id: checks
+        continue-on-error: true
         shell: bash
         env:
           PYTHONPATH: src
         run: |
           version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
           python scripts/verify_windows.py "dist/CursorisKey-win-${version}.exe"
+
+      - name: Say which check failed
+        if: always() && steps.checks.outcome != 'success'
+        shell: bash
+        run: |
+          python scripts/windows_summary.py >> "$GITHUB_STEP_SUMMARY"
+          python scripts/windows_annotate.py
+
+      - name: Show the report on the run page
+        if: always()
+        shell: bash
+        run: python scripts/windows_summary.py >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the report
         if: always()

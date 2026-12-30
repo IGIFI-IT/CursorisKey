@@ -199,8 +199,10 @@ class Config:
         merged["speed"] = speed_for_level(level)
 
         theme = str(merged["theme"]).lower()
-        if theme not in ("light", "dark", "system"):
-            warnings.append("theme: must be light, dark or system (using system)")
+        from .theme import THEME_NAMES
+
+        if theme not in THEME_NAMES:
+            warnings.append("theme: must be one of %s (using system)" % ", ".join(THEME_NAMES))
             theme = "system"
         merged["theme"] = theme
 
@@ -241,7 +243,7 @@ def load(path=None, platform: str | None = None):
             warnings.append("could not write %s: %s" % (target, exc))
         return config, warnings + defaults_warnings
     try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
+        raw = json.loads(target.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         warnings.append("could not read %s: %s (using defaults)" % (target, exc))
         config, defaults_warnings = Config.from_dict({}, platform)
@@ -256,7 +258,15 @@ def load(path=None, platform: str | None = None):
 def save(config: Config, path=None) -> Path:
     target = Path(path) if path is not None else config_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(config.to_dict(), indent=2, sort_keys=True) + "\n"
+    # Keep keys written by another version, and a copy of an unreadable file.
+    extra = {}
+    if target.exists():
+        try:
+            old = json.loads(target.read_text(encoding="utf-8-sig"))
+            extra = {k: v for k, v in old.items() if k not in config.to_dict()}
+        except (OSError, ValueError, AttributeError):
+            target.with_suffix(".bak").write_bytes(target.read_bytes())
+    payload = json.dumps({**extra, **config.to_dict()}, indent=2, sort_keys=True) + "\n"
     handle, temp_name = tempfile.mkstemp(dir=str(target.parent), prefix=".config-", suffix=".json")
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:

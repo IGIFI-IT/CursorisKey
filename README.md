@@ -6,6 +6,26 @@ keys, click with **Space**, press **Esc** to go back to typing.
 CursorisKey is a small desktop app for Windows and Linux. It sits in the
 notification area, stays out of the way, and does nothing until you turn it on.
 
+**Version 0.2.9, released 31 December 2026.**
+
+## What's new in 0.2.9
+
+- **The window is redrawn from the Figma frames.** One 420x357 window, and
+  Settings, Help and About open inside it with a short slide between screens
+  instead of a second window appearing.
+- **All seven themes carry a full colour table.** A tinted theme colours the
+  window, the cards and the text together, so picking one is visible at once.
+- **Only one copy runs.** Starting CursorisKey again no longer opens a second
+  copy: it asks the copy already running to bring its window to the front.
+- **Shortcuts fire in the order you press them.** Modifiers come first, so
+  `Shift` then `A` triggers and `A` then `Shift` does not.
+- **Windows keys are named by the key itself,** so `Ctrl` + a letter works on
+  any keyboard layout, and the window gets the Windows 11 rounded corners when
+  it is minimised and restored.
+- **The config file is kept safe.** Settings written by another version survive
+  a save, and a file that cannot be read is copied to `config.json.bak`
+  instead of being overwritten.
+
 ## Get it running
 
 1. Download the file for your system from the
@@ -13,16 +33,16 @@ notification area, stays out of the way, and does nothing until you turn it on.
 
    | Your system | Download | Notes |
    | --- | --- | --- |
-   | **Windows** | [CursorisKey-win-<version>.exe](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | one `.exe`, no installer |
-   | **Linux** | [CursorisKey-linux-<version>](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | one file, needs an X11 session |
+   | **Windows** | [CursorisKey-win-v<version>.exe](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | one `.exe`, no installer |
+   | **Linux** | [CursorisKey-linux-v<version>](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | one file, needs an X11 session |
 
    The download page lists the files with their version in the name
-   (`CursorisKey-win-0.2.5.exe`). Each release also has `SHA256SUMS.txt`, so you
+   (`CursorisKey-win-v0.2.9.exe`). Each release also has `SHA256SUMS.txt`, so you
    can check the file you got.
 
 2. Start it. On Windows, SmartScreen may warn because the build is not code
    signed: choose **More info**, then **Run anyway**. On Linux:
-   `chmod +x CursorisKey-linux-0.2.5 && ./CursorisKey-linux-0.2.5`.
+   `chmod +x CursorisKey-linux-v0.2.9 && ./CursorisKey-linux-v0.2.9`.
 
 3. Press **F8** and move the pointer with the arrow keys. Press **F8** again to
    stop. Press **Ctrl+Alt+Q** to close the app.
@@ -131,15 +151,20 @@ python scripts/build_binary.py
 
 The result lands in `dist/`. PyInstaller cannot cross compile, so each build
 runs on its own system: the `Build` workflow does that on every `v*` tag, names
-each file with the version it was built from, stamps that version into the app,
-writes the Windows file properties and publishes `SHA256SUMS.txt`.
+each file with the version it was built from (`CursorisKey-win-v0.2.9.exe`),
+stamps that version into the app, writes the Windows file properties and
+publishes `SHA256SUMS.txt`.
+
+The workflow now opens the release as a **draft** with only the versioned files
+and `SHA256SUMS.txt` attached, so someone reads it and publishes it by hand
+instead of a half-finished release appearing on the releases page.
 
 ## How it is tested
 
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest                     # unit tests, no display needed
-xvfb-run -a python -m pytest tests/test_ui_widgets.py   # the window tests
+xvfb-run -a python -m pytest tests/test_ui.py tests/test_ui_regressions.py   # the window tests
 bash scripts/e2e_linux.sh            # real pointer, real click, on X11
 bash scripts/e2e_suppression.sh      # keys swallowed while the mode is on
 python -m cursoriskey --selftest

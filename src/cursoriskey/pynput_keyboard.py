@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Callable, Optional
 
 MODIFIER_NAMES = {
@@ -47,8 +48,15 @@ def key_name(key) -> Optional[str]:
         if name in PLAIN_NAMES:
             return PLAIN_NAMES[name]
         return name
+    # On Windows Ctrl+B arrives as the control character "\x02", and another
+    # layout gives another letter: the virtual key code names the key itself.
+    vk = getattr(key, "vk", None)
+    if sys.platform.startswith("win") and vk and (0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A):
+        return chr(vk).lower()
     char = getattr(key, "char", None)
     if char:
+        if 1 <= ord(char) <= 26:
+            return chr(ord(char) + 96)
         return char.lower()
     return None
 

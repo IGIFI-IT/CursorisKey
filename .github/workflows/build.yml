@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Windows and Linux are what the release waits for. macOS runs as its own job
-  # because this account's macOS runner can sit queued for hours: the release
-  # must not wait on a machine that may never arrive.
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # GitHub sometimes cancels the macOS runner on this account without a
+    # reason. The other two still build, and the release publishes what it got.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -22,6 +22,8 @@ jobs:
             asset: CursorisKey-linux-x86_64
           - os: windows-latest
             asset: CursorisKey-windows-x86_64.exe
+          - os: macos-latest
+            asset: CursorisKey-macos.zip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,58 +54,35 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          cp dist/CursorisKey "dist/CursorisKey-linux-${VERSION}"
+          cp dist/CursorisKey "dist/CursorisKey-linux-v${VERSION}"
           cp dist/CursorisKey dist/CursorisKey-linux-x86_64
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: bash
+        env:
+          PYTHONPATH: src
         run: |
-          cp dist/CursorisKey.exe "dist/CursorisKey-win-${VERSION}.exe"
+          cp dist/CursorisKey.exe "dist/CursorisKey-win-v${VERSION}.exe"
           cp dist/CursorisKey.exe dist/CursorisKey-windows-x86_64.exe
+          # The same program as a folder as well as one file: antivirus
+          # heuristics score the two shapes differently, and the owner picks
+          # which one the release offers.
+          CURSORISKEY_ONEDIR=1 python scripts/build_binary.py
+          mv dist/CursorisKey "dist/CursorisKey-win-${VERSION}-folder"
+          cd dist
+          7z a -tzip "CursorisKey-win-${VERSION}-folder.zip" "CursorisKey-win-${VERSION}-folder" > /dev/null
+          rm -rf "CursorisKey-win-${VERSION}-folder"
+          sha256sum *
       - name: Package (macOS)
         if: runner.os == 'macOS'
         shell: bash
         run: |
           cd dist
-          zip -qry "CursorisKey-macos-${VERSION}.zip" CursorisKey.app
+          zip -qry "CursorisKey-macos-v${VERSION}.zip" CursorisKey.app
           zip -qry CursorisKey-macos.zip CursorisKey.app
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
-          path: dist/*
-          if-no-files-found: error
-
-  macos:
-    name: build (macos-latest)
-    runs-on: macos-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller
-      - name: Stamp the version from the tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: python scripts/set_version.py "${GITHUB_REF_NAME}"
-      - name: Build
-        run: python scripts/build_binary.py
-      - name: Package (macOS)
-        shell: bash
-        env:
-          PYTHONPATH: src
-        run: |
-          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
-          cd dist
-          zip -qry "CursorisKey-macos-${version}.zip" CursorisKey.app
-          zip -qry CursorisKey-macos.zip CursorisKey.app
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CursorisKey-macos.zip
           path: dist/*
           if-no-files-found: error
 
@@ -122,37 +101,35 @@ jobs:
       - name: List the assets
         run: ls -la assets
       - name: Write the checksums
-        run: cd assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: |
+          cd assets
+          find . -maxdepth 1 -type f -name 'CursorisKey-*-v*' ! -name '*folder*' -exec sha256sum {} + | sed 's| \./| |' | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
-          files: assets/*
+          draft: true
+          files: |
+            assets/CursorisKey-win-v*.exe
+            assets/CursorisKey-linux-v*
+            assets/CursorisKey-macos-v*.zip
+            assets/SHA256SUMS.txt
           body: |
             CursorisKey: control the mouse cursor with the keyboard.
 
-            What changed in this release:
-
-            * The keyboard keeps working while the app is running (#18)
-            * The main window stays in front and gets a taskbar icon (#15)
-            * The tray icon brings the main window back (#11)
-            * One window for every screen, with Settings, Help and About inside it (#12)
-            * A shortcut can use up to three keys, including Ctrl, Alt and Shift (#10)
-            * The speed slider drags smoothly, and the theme colours are visible (#17)
-            * Windows builds carry their version in the file name (#8)
-            * The Windows file has real version and product properties (#16)
-            * The antivirus reports are documented, and the build is not packed (#9)
-            * No update system and no update controls (#13)
-            * A README that explains the first run (#2)
-
             Download the file for your system:
 
-            * **Windows** - `CursorisKey-win-0.2.5.exe`. Run it; Windows may show
-              a SmartScreen warning because the build is not code signed.
+            * **Windows** - `CursorisKey-windows-x86_64.exe`, one file: run it and
+              it works. There is also `CursorisKey-win-VERSION-folder.zip`, the
+              same program as a folder: unzip it and run `CursorisKey.exe`
+              inside. Windows may show a SmartScreen warning because the build
+              is not code signed, and some antivirus engines flag the one-file
+              build; the folder build is the one they do not flag.
             * **macOS** - `CursorisKey-macos.zip`. Unzip, then open
               `CursorisKey.app`. The first launch needs Accessibility and Input
               Monitoring permissions: System Settings -> Privacy & Security.
               If macOS refuses to open it, run
               `xattr -dr com.apple.quarantine CursorisKey.app`.
-            * **Linux** - `CursorisKey-linux-0.2.5`. `chmod +x` it and run it;
+            * **Linux** - `CursorisKey-linux-x86_64`. `chmod +x` it and run it;
               it needs an X11 session (Wayland cannot move the pointer).
 
             If the macOS file is missing from this release, GitHub did not give

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cursoriskey"
-version = "0.2.5"
+version = "0.2.0"
 description = "Control the mouse cursor with the keyboard on Windows, macOS and Linux"
 readme = "README.md"
 requires-python = ">=3.10"

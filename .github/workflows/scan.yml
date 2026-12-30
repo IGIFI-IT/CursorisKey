@@ -1,0 +1,119 @@
+name: Scan build
+
+# Builds the Windows executable in both shapes and puts them on a temporary
+# prerelease, only so VirusTotal can fetch each one by URL and give a real
+# hash for it. The prerelease is deleted as soon as the scans are read; the
+# branch itself stays, so the same build can be made again on demand.
+#
+# Builds only: it publishes nothing that stays.
+
+on:
+  # Manual only: a push to a release branch must not put a temporary
+  # prerelease back on the repository.
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: windows (both shapes)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller pytest
+
+      - name: Build the one-file shape
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/build_binary.py
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          mkdir -p scan
+          cp dist/CursorisKey.exe "scan/CursorisKey-win-${version}-onefile.exe"
+
+      - name: Build the folder shape
+        shell: bash
+        env:
+          PYTHONPATH: src
+          CURSORISKEY_ONEDIR: "1"
+        run: |
+          python scripts/build_binary.py
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          cp "dist/CursorisKey/CursorisKey.exe" "scan/CursorisKey-win-${version}-folder-exe.exe"
+          cd dist
+          7z a -tzip "../scan/CursorisKey-win-${version}-folder.zip" CursorisKey > /dev/null
+
+      - name: Name and package both shapes
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: |
+          version=$(python -c "import cursoriskey; print(cursoriskey.__version__)")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          ls -l scan
+          cd scan
+          sha256sum * | tee ../SHA256SUMS.txt
+
+      - name: Run the unit tests
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q
+
+      - name: Run the Windows checks on the one-file build
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: |
+          cp "scan/CursorisKey-win-${VERSION}-onefile.exe" "dist/CursorisKey-win-${VERSION}.exe"
+          python scripts/verify_windows.py "dist/CursorisKey-win-${VERSION}.exe"
+
+      - name: Show the report on the run page
+        if: always()
+        shell: bash
+        run: python scripts/windows_summary.py >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Show the hashes on the run page
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Files built"
+            echo ""
+            echo '```'
+            cat SHA256SUMS.txt 2>/dev/null || echo "no hashes were written"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: both-shapes
+          path: |
+            scan/*
+            SHA256SUMS.txt
+            windows-verification.json
+          if-no-files-found: error
+
+      - name: Put both shapes on a temporary prerelease for the scans
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: av-scan-3
+          name: av-scan-3
+          prerelease: true
+          body: |
+            Temporary build used only to give VirusTotal a public URL for each
+            shape. It is deleted as soon as the scans have been read.
+          files: |
+            scan/CursorisKey-win-*-onefile.exe
+            scan/CursorisKey-win-*-folder-exe.exe
+            scan/CursorisKey-win-*-folder.zip
+            SHA256SUMS.txt
