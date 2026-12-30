@@ -6,7 +6,8 @@ keys, click with **Space**, press **Esc** to go back to typing.
 CursorisKey is a small desktop app for Windows and Linux. It sits in the
 notification area, stays out of the way, and does nothing until you turn it on.
 
-**Version 0.2.9, released 31 December 2026.**
+**Version 0.2.9, released 31 December 2026.** The release notes for this
+version are in [docs/RELEASE_NOTES_v0.2.9.md](docs/RELEASE_NOTES_v0.2.9.md).
 
 ## What's new in 0.2.9
 
@@ -171,8 +172,8 @@ python -m cursoriskey --selftest
 ```
 
 **Tested by running it:** on Linux/X11, the shortcut, arrow-key movement and
-acceleration, left and right click, Escape, key suppression, the on-screen
-indicator, the single window with its four screens, the settings and their
+acceleration, left and right click, Escape, key suppression, the single window
+with its four screens and the slide between them, the settings and their
 saving, the shortcut picker with modifiers, the speed slider by dragging, the
 start-at-sign-in file, the self check and the end-to-end scripts.
 
