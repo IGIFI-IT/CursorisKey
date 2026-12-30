@@ -23,6 +23,8 @@ version are in [docs/RELEASE_NOTES_v0.2.9.md](docs/RELEASE_NOTES_v0.2.9.md).
 - **Windows keys are named by the key itself,** so `Ctrl` + a letter works on
   any keyboard layout, and the window gets the Windows 11 rounded corners when
   it is minimised and restored.
+- **The "Cursor mode is on" overlay is gone.** The window's status pill says
+  Running or Stopped instead.
 - **The config file is kept safe.** Settings written by another version survive
   a save, and a file that cannot be read is copied to `config.json.bak`
   instead of being overwritten.
@@ -36,10 +38,12 @@ version are in [docs/RELEASE_NOTES_v0.2.9.md](docs/RELEASE_NOTES_v0.2.9.md).
    | --- | --- | --- |
    | **Windows** | [CursorisKey-win-v<version>.exe](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | one `.exe`, no installer |
    | **Linux** | [CursorisKey-linux-v<version>](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | one file, needs an X11 session |
+   | **macOS** | [CursorisKey-macos-v<version>.zip](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | `CursorisKey.app` inside; see below |
 
    The download page lists the files with their version in the name
-   (`CursorisKey-win-v0.2.9.exe`). Each release also has `SHA256SUMS.txt`, so you
-   can check the file you got.
+   (`CursorisKey-win-v0.2.9.exe`). Releases up to 0.2.8 also carry
+   `SHA256SUMS.txt` to check the file you got; the 0.2.9 release went out
+   without it, and the build attaches it again from the next tag.
 
 2. Start it. On Windows, SmartScreen may warn because the build is not code
    signed: choose **More info**, then **Run anyway**. On Linux:
@@ -48,9 +52,13 @@ version are in [docs/RELEASE_NOTES_v0.2.9.md](docs/RELEASE_NOTES_v0.2.9.md).
 3. Press **F8** and move the pointer with the arrow keys. Press **F8** again to
    stop. Press **Ctrl+Alt+Q** to close the app.
 
-There is no macOS download. The macOS code is in the repository, but GitHub
-never gave this project a macOS build runner, so there is no macOS file to
-download and nothing on macOS has been run.
+The macOS file is new in 0.2.9: GitHub gave this project a macOS runner for that
+tag, so `CursorisKey-macos-v0.2.9.zip` is built from the same source as the
+other two. Its tests and smoke check ran on that runner, but nobody has opened
+the app on a Mac by hand yet. Unzip it, then open `CursorisKey.app`; the first
+launch needs Accessibility and Input Monitoring permissions in System Settings,
+and if macOS refuses to open it, run
+`xattr -dr com.apple.quarantine CursorisKey.app`.
 
 ## What the keys do
 
@@ -104,8 +112,8 @@ Settings are saved to:
   both reach it.
 - **Antivirus flags the download.** One-file Python builds get flagged by some
   scanners. Do not turn your antivirus off: check the file against
-  `SHA256SUMS.txt`, or build it yourself from source. See
-  [docs/ANTIVIRUS.md](docs/ANTIVIRUS.md).
+  `SHA256SUMS.txt` when the release has one, or build it yourself from source.
+  See [docs/ANTIVIRUS.md](docs/ANTIVIRUS.md).
 - **The pointer does not move on Linux.** It needs an X11 session. On Wayland
   the app says so at start-up and explains the two options; a pure Wayland
   session cannot move the pointer.
@@ -181,7 +189,9 @@ start-at-sign-in file, the self check and the end-to-end scripts.
 the smoke check on a Windows runner, but nobody has yet pressed the keys on a
 Windows desktop with a real mouse. Please open an issue with what you see.
 
-**Not built, not run:** macOS. The code is there; there is no build.
+**Built, not tried by hand:** the macOS build, for the same reason: the tests
+and the smoke check ran on the macOS runner for 0.2.9, and the app itself has
+not been opened on a Mac.
 
 **Planned:** code signing and notarisation, `.deb` and `.AppImage` packages,
 and Wayland support through a portal or `uinput`.
