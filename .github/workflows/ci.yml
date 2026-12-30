@@ -81,7 +81,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Window regressions on a real display
-        run: xvfb-run -a python -m pytest -q tests/test_ui_widgets.py
+        run: xvfb-run -a python -m pytest -q tests/test_ui.py tests/test_ui_regressions.py
       - name: Move the real pointer with the real app
         run: bash scripts/e2e_linux.sh
       - name: Arrow keys are swallowed while the mode is on
