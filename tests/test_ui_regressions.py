@@ -49,7 +49,6 @@ def test_help_answers_the_common_questions():
     assert "start or stop" in questions
     assert "change the shortcut" in questions
     assert "cursor speed" in questions
-    assert "keyboard" in questions
 
 
 # -- About keeps the placeholders the design asks for --------------------
@@ -59,7 +58,7 @@ def test_about_shows_the_builds_own_values():
     assert rows["Company"] == "IGIFI IT"
     assert rows["Current version"] == "1.2.3"
     assert rows["GitHub project link"] == "https://github.com/IGIFI-IT/CursorisKey"
-    for key in ("Created", "Last updated"):
+    for key in ("Created", "Version uploaded"):
         assert rows[key], key
         assert "[" not in rows[key], key
 

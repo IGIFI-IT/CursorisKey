@@ -35,12 +35,13 @@ class ComboLatch:
     def combo(self) -> str:
         return self.matcher.combo
 
-    def feed(self, pressed: Iterable[str]) -> bool:
+    def feed(self, pressed: Iterable[str], key: str | None = None) -> bool:
         pressed_set = set(pressed)
         if not self.matcher.matches(pressed_set):
             self._armed = True
             return False
         if self._armed:
             self._armed = False
-            return True
+            # Modifiers first: Shift then A fires, A then Shift does not.
+            return key is None or key == self.matcher.main
         return False

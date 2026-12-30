@@ -64,3 +64,30 @@ def apply_style(window, transform) -> bool:
     except Exception as exc:  # pragma: no cover - Windows only
         LOGGER.info("could not change the window style: %s", exc)
         return False
+
+
+def _show(window, command: int) -> bool:
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        handle = _handle(window)
+        user32.ShowWindow(handle, command)
+        if command == 9:
+            dwm = ctypes.WinDLL("dwmapi")  # rounded corners on Windows 11
+            dwm.DwmSetWindowAttribute(ctypes.c_void_p(handle), 33, ctypes.byref(ctypes.c_int(2)), 4)
+        return True
+    except Exception:
+        LOGGER.info("could not change the window state", exc_info=True)
+        return False
+
+
+def minimise(window) -> bool:
+    return _show(window, 6)
+
+
+def restore(window) -> bool:
+    return _show(window, 9)

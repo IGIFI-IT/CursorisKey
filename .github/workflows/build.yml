@@ -54,7 +54,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          cp dist/CursorisKey "dist/CursorisKey-linux-${VERSION}"
+          cp dist/CursorisKey "dist/CursorisKey-linux-v${VERSION}"
           cp dist/CursorisKey dist/CursorisKey-linux-x86_64
       - name: Package (Windows)
         if: runner.os == 'Windows'
@@ -62,7 +62,7 @@ jobs:
         env:
           PYTHONPATH: src
         run: |
-          cp dist/CursorisKey.exe "dist/CursorisKey-win-${VERSION}.exe"
+          cp dist/CursorisKey.exe "dist/CursorisKey-win-v${VERSION}.exe"
           cp dist/CursorisKey.exe dist/CursorisKey-windows-x86_64.exe
           # The same program as a folder as well as one file: antivirus
           # heuristics score the two shapes differently, and the owner picks
@@ -78,7 +78,7 @@ jobs:
         shell: bash
         run: |
           cd dist
-          zip -qry "CursorisKey-macos-${VERSION}.zip" CursorisKey.app
+          zip -qry "CursorisKey-macos-v${VERSION}.zip" CursorisKey.app
           zip -qry CursorisKey-macos.zip CursorisKey.app
       - uses: actions/upload-artifact@v4
         with:
@@ -94,43 +94,19 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: assets
           merge-multiple: true
       - name: List the assets
         run: ls -la assets
-      - name: Write the checksums
-        run: |
-          cd assets
-          find . -maxdepth 1 -type f -exec sha256sum {} + | sed 's| \./| |' | sort -k2 > SHA256SUMS.txt
-          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
-          files: assets/*
-          body: |
-            CursorisKey: control the mouse cursor with the keyboard.
-
-            Download the file for your system:
-
-            * **Windows** - `CursorisKey-windows-x86_64.exe`, one file: run it and
-              it works. There is also `CursorisKey-win-VERSION-folder.zip`, the
-              same program as a folder: unzip it and run `CursorisKey.exe`
-              inside. Windows may show a SmartScreen warning because the build
-              is not code signed, and some antivirus engines flag the one-file
-              build; the folder build is the one they do not flag.
-            * **macOS** - `CursorisKey-macos.zip`. Unzip, then open
-              `CursorisKey.app`. The first launch needs Accessibility and Input
-              Monitoring permissions: System Settings -> Privacy & Security.
-              If macOS refuses to open it, run
-              `xattr -dr com.apple.quarantine CursorisKey.app`.
-            * **Linux** - `CursorisKey-linux-x86_64`. `chmod +x` it and run it;
-              it needs an X11 session (Wayland cannot move the pointer).
-
-            If the macOS file is missing from this release, GitHub did not give
-            the build a macOS runner; it goes into the next release.
-
-            Press `F8` to turn cursor control on and off, move with the arrow
-            keys, click with `Space`, leave the mode with `Esc`, and quit with
-            `Ctrl+Alt+Q`. The settings window opens from the app window or the
-            tray icon.
+          draft: true
+          body_path: docs/RELEASE_NOTES_v0.2.9.md
+          fail_on_unmatched_files: false
+          files: |
+            assets/CursorisKey-win-v*.exe
+            assets/CursorisKey-linux-v*
+            assets/CursorisKey-macos-v*.zip

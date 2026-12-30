@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 
-from . import __version__
+from . import __version__, single
 from .config import Config, config_path, load
 from .engine import CursorEngine
 from .movement import StepCalculator
@@ -126,6 +126,11 @@ class Application:
             self.suppressor.set_active(was_active)
 
     def run(self) -> int:
+        wake = single.claim()
+        if wake is None:
+            LOGGER.info("already running; asked it to show its window")
+            return 0
+
         try:
             self.backend = create_backend()
         except Exception as exc:
@@ -165,9 +170,10 @@ class Application:
             if not self.tray.start():
                 self.tray = None
 
+        self.ui.wake_requested = wake
         ui_ok = False if self.args.no_window else self.ui.start()
         if ui_ok and self.config.start_minimized:
-            self.ui.hide()
+            self.ui.after(200, self.ui.minimise)
 
         if self.args.open_settings and ui_ok:
             self.ui.open_settings()

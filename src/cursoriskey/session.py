@@ -81,7 +81,7 @@ class Session:
                 self.on_quit()
             return
 
-        if self._toggle.feed(self._pressed):
+        if self._toggle.feed(self._pressed, key):
             self.set_active(not self.active, now)
             return
 

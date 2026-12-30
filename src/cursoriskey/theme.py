@@ -114,36 +114,28 @@ def _blend(colour: str, other: str, amount: float) -> str:
     return "#%02x%02x%02x" % tuple(mixed)
 
 
-def palette(theme: str, accent: str, system_is_dark: bool = False) -> Dict[str, str]:
-    """Return the colour table for a theme name.
-
-    "system" follows the desktop, "light" and "dark" are the plain ones, and a
-    colour name tints the window while keeping the light theme's text.
-    """
+def palette(theme: str, accent: str = "blue", system_is_dark: bool = False) -> Dict[str, str]:
+    """A whole colour table per theme. ``accent`` is ignored (old configs have it)."""
     name = (theme or "system").lower()
     if name == "system":
         name = "dark" if system_is_dark else "light"
-    if name in TINTS:
-        tint = TINTS[name]
-        accent = ACCENTS.get(name, ACCENTS["blue"])
-        # The design's tints are almost white on their own, which is why picking
-        # a theme looked like nothing happened. Pushing the tint towards the
-        # theme's own colour makes the window itself change, and the card stays
-        # a lighter shade of the same colour so it still reads as a card.
-        window = _blend(tint, accent, 0.16)
-        colours = dict(LIGHT)
-        colours["window"] = window
-        colours["header"] = window
-        colours["card"] = _blend(window, "#ffffff", 0.62)
-        colours["card_tint"] = _blend(window, "#ffffff", 0.76)
-        colours["row_tint"] = _blend(window, "#ffffff", 0.86)
-        colours["button"] = _blend(window, "#ffffff", 0.45)
-        colours["line"] = _blend(window, "#ffffff", 0.55)
-        colours["accent"] = ACCENTS.get(name, ACCENTS["blue"])
-        colours["name"] = name
-        return colours
     colours = dict(DARK if name == "dark" else LIGHT)
-    colours["accent"] = ACCENTS.get((accent or "blue").lower(), ACCENTS["blue"])
+    colours.update(on_accent="#ffffff", highlight=colours["accent"] if name != "dark" else "#8da6ff")
+    colours.setdefault("wave", colours["row_tint"])
+    if name in TINTS:
+        main = next(dot for key, _, _, dot in THEMES if key == name)
+        deep = lambda amount: _blend("#000000", main, amount)
+        pale = lambda amount: _blend(main, "#ffffff", amount)
+        for key, amount in (("window", .24), ("header", .29), ("card", .24), ("card_tint", .40),
+                            ("row_tint", .38), ("button", .36), ("button_hover", .45),
+                            ("border", .66), ("line", .52), ("track", .55), ("toggle_off", .48),
+                            ("pill_off_bg", .55), ("wave", .34)):
+            colours[key] = deep(amount)
+        colours.update(accent=main, highlight=pale(.55), text="#f4f7f5", button_text="#f4f7f5",
+                       muted=pale(.68), faint=pale(.45), knob=pale(.85), pill_off_fg=pale(.8),
+                       dot_off=pale(.6), pill_on_bg=pale(.82), pill_on_fg=deep(.4), dot_on=deep(.6))
+        if name == "yellow":
+            colours["on_accent"] = "#181f30"
     colours["name"] = name
     return colours
 
