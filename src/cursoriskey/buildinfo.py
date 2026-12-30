@@ -8,8 +8,9 @@ from the repository history before a build. When the file has not been stamped
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 REPOSITORY = "https://github.com/IGIFI-IT/CursorisKey"
 
@@ -32,11 +33,24 @@ def _from_git() -> Tuple[str, str]:
         return ("", "")
 
 
+_CACHE: Optional[Tuple[str, str]] = None
+
+
 def dates() -> Tuple[str, str]:
-    """(created, last updated) as the About screen should show them."""
+    """(created, last updated) as the About screen should show them.
+
+    The answer is worked out once and kept: the About screen is opened while
+    the user waits, and running git there made it take seconds. A frozen build
+    never runs git at all, because the executable has no repository beside it
+    and the dates are stamped in at build time.
+    """
+    global _CACHE
+    if _CACHE is not None:
+        return _CACHE
     created, updated = CREATED, LAST_UPDATED
-    if not created or not updated:
+    if (not created or not updated) and not getattr(sys, "frozen", False):
         git_created, git_updated = _from_git()
         created = created or git_created
         updated = updated or git_updated
-    return (created or "—", updated or "—")
+    _CACHE = (created or "—", updated or "—")
+    return _CACHE

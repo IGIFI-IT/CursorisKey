@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import queue
 import sys
+import time
 from typing import Callable, Optional
 
 from . import __version__
@@ -37,6 +38,8 @@ class _LazyWidgets:
 widgets = _LazyWidgets()
 
 LOGGER = logging.getLogger(__name__)
+
+_STARTED_AT = time.monotonic()
 
 HINT_KEYS = ("←", "↑", "↓", "→")
 
@@ -130,6 +133,7 @@ class Ui:
         except Exception:
             pass
         self.available = True
+        LOGGER.info("the window is on screen %.2f s after the app started", time.monotonic() - _STARTED_AT)
         root.after(50, self._drain)
         return True
 
@@ -308,7 +312,9 @@ class Ui:
             needed = view.window.winfo_reqheight()
         except Exception:
             return
-        self._resize_root(max(442, min(int(needed), 900)))
+        # Shrink as well as grow: a screen with less on it must not sit in a
+        # window full of empty space.
+        self._resize_root(max(300, min(int(needed), 900)))
 
     def _rebuild_settings(self, config: Config, draft=None) -> None:
         """Draw the Settings screen again, with the colours now in use."""
@@ -640,7 +646,7 @@ class Ui:
             return
         self._clear_view()
         self._about = AboutWindow(self._root, self._colours, self.version,
-                                  host=self._root, on_back=self._open_help)
+                                  host=self._root, on_back=self._show_main)
         self._fit_view(self._about)
 
     def _save(self, config: Config, warnings) -> None:
@@ -805,23 +811,7 @@ class SettingsWindow(_Window):
                      font=widgets.font(12)).pack(side="left")
             return line
 
-        section("Cursor control", first=True)
-
-        shortcut = row("Activation shortcut", top=0)
-        widgets.Button(shortcut, colours, "Change", self._capture, height=28, font_size=11).pack(side="right")
-        self._chip = widgets.Chip(shortcut, colours, _pretty_combo(config.toggle_hotkey), height=28)
-        self._chip.pack(side="right", padx=(0, 8))
-
-        speed = row("Cursor speed")
-        self._speed_value = widgets.ValueLabel(speed, colours, config.speed_level)
-        self._speed_value.pack(side="right")
-        self._slider = widgets.Slider(speed, colours, config.speed_level,
-                                      command=self._speed_value.set)
-        self._slider.pack(side="left", fill="x", expand=True, padx=(0, 12))
-
-        widgets.Divider(body, colours).pack(fill="x", pady=(12, 0))
-
-        section("Startup")
+        section("Startup", first=True)
         sign_in = row("Launch at sign-in", top=2)
         self._autostart = widgets.Toggle(sign_in, colours, autostart_enabled())
         self._autostart.pack(side="right")
@@ -859,7 +849,6 @@ class SettingsWindow(_Window):
         redrawn with, so a half-finished edit is not thrown away.
         """
         return {
-            "speed_level": int(self._slider.get()),
             "theme": self._theme.theme,
             "accent": self._accent.value,
             "launch_at_login": bool(self._autostart.value),
@@ -868,19 +857,10 @@ class SettingsWindow(_Window):
         }
 
     def _restore(self, draft: dict) -> None:
-        speed = draft.get("speed_level")
-        if speed is not None:
-            self._slider.set(int(speed))
-            self._speed_value.set(int(speed))
         if draft.get("launch_at_login") is not None:
             self._autostart.set(bool(draft["launch_at_login"]))
         if draft.get("start_minimized") is not None:
             self._minimized.set(bool(draft["start_minimized"]))
-        shortcut = draft.get("toggle_hotkey")
-        if shortcut:
-            self._chip.set_text(_pretty_combo(shortcut))
-            if shortcut != self.config.toggle_hotkey:
-                self._new_shortcut = shortcut
         if draft.get("theme"):
             self._theme.set(str(draft["theme"]), str(draft.get("accent") or self._accent.value))
         if draft.get("accent"):
@@ -900,33 +880,16 @@ class SettingsWindow(_Window):
         if self._on_preview is not None:
             self._on_preview(theme, accent)
 
-    def _capture(self) -> None:
-        self._chip.set_text("Press a key...")
-        self.window.bind("<Key>", self._captured)
-
-    def _captured(self, event) -> None:
-        from .keys import normalize
-
-        name = normalize(getattr(event, "keysym", "") or "")
-        if not name:
-            return
-        self.window.unbind("<Key>")
-        self._chip.set_text(_pretty_combo(name))
-        self._new_shortcut = name
-
     def save(self) -> None:
         data = self.config.to_dict()
         data.update(
             {
-                "speed_level": self._slider.get(),
                 "theme": self._theme.theme,
                 "accent": self._accent.value,
                 "launch_at_login": self._autostart.value,
                 "start_minimized": self._minimized.value,
             }
         )
-        if self._new_shortcut:
-            data["toggle_hotkey"] = self._new_shortcut
         config, warnings = Config.from_dict(data, platform=sys.platform)
         self.on_save(config, warnings)
         self.close()

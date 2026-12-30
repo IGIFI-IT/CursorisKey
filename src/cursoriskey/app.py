@@ -151,6 +151,20 @@ class Application:
             path=self.args.config or config_path(),
             version=__version__,
         )
+        # The tray icon is started before the window is built, so it is already
+        # docked when the window appears. Building the window first is what made
+        # the icon show up late. Its menu actions look the window up when they
+        # run, so they are safe before the window exists.
+        if not self.args.no_tray:
+            self.tray = TrayIcon(
+                on_settings=lambda: self.ui.open_settings(),
+                on_toggle=lambda: self.ui.toggle_mode(),
+                on_quit=self.stop_event.set,
+                on_show=lambda: self.ui.show(),
+            )
+            if not self.tray.start():
+                self.tray = None
+
         ui_ok = False if self.args.no_window else self.ui.start()
         if ui_ok and self.config.start_minimized:
             self.ui.hide()
@@ -158,20 +172,16 @@ class Application:
         if self.args.open_settings and ui_ok:
             self.ui.open_settings()
 
-        self._start_suppression()
-
-        if not self.args.no_tray:
-            self.tray = TrayIcon(
-                on_settings=self.ui.open_settings,
-                on_toggle=self.ui.toggle_mode,
-                on_quit=self.stop_event.set,
-                on_show=self.ui.show,
-            )
-            if not self.tray.start():
-                self.tray = None
         # Close to the tray only when the tray icon is really on screen;
         # otherwise closing the window has to stop the app.
-        self.ui.close_to_tray = bool(self.tray is not None and self.tray.is_visible())
+        if self.tray is not None:
+            self.ui.close_to_tray = self.tray.wait_visible(2.0)
+            if not self.ui.close_to_tray:
+                self.tray = None
+        else:
+            self.ui.close_to_tray = False
+
+        self._start_suppression()
 
         try:
             self.listener = create_listener(self.session.press, self.session.release)

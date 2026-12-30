@@ -124,13 +124,21 @@ def palette(theme: str, accent: str, system_is_dark: bool = False) -> Dict[str, 
     if name == "system":
         name = "dark" if system_is_dark else "light"
     if name in TINTS:
+        tint = TINTS[name]
+        accent = ACCENTS.get(name, ACCENTS["blue"])
+        # The design's tints are almost white on their own, which is why picking
+        # a theme looked like nothing happened. Pushing the tint towards the
+        # theme's own colour makes the window itself change, and the card stays
+        # a lighter shade of the same colour so it still reads as a card.
+        window = _blend(tint, accent, 0.16)
         colours = dict(LIGHT)
-        colours["window"] = TINTS[name]
-        colours["header"] = TINTS[name]
-        # The card sits a shade lighter than the window, so it still reads as
-        # a card instead of a block of the same colour.
-        colours["card_tint"] = _blend(TINTS[name], "#ffffff", 0.55)
-        colours["row_tint"] = _blend(TINTS[name], "#ffffff", 0.75)
+        colours["window"] = window
+        colours["header"] = window
+        colours["card"] = _blend(window, "#ffffff", 0.62)
+        colours["card_tint"] = _blend(window, "#ffffff", 0.76)
+        colours["row_tint"] = _blend(window, "#ffffff", 0.86)
+        colours["button"] = _blend(window, "#ffffff", 0.45)
+        colours["line"] = _blend(window, "#ffffff", 0.55)
         colours["accent"] = ACCENTS.get(name, ACCENTS["blue"])
         colours["name"] = name
         return colours

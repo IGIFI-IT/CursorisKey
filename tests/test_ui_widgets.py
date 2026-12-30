@@ -231,16 +231,68 @@ def test_the_settings_screen_keeps_an_unsaved_edit_when_it_is_redrawn(root):
     from cursoriskey.config import Config
     from cursoriskey.ui import SettingsWindow
 
-    config, _ = Config.from_dict({"speed_level": 4}, platform="linux")
+    config, _ = Config.from_dict({"start_minimized": False}, platform="linux")
     first = SettingsWindow(root, config, lambda *_args: None, colours(), "0.2.7")
-    first._slider.set(9)
+    first._minimized.set(True)
     draft = first.draft()
     first.window.destroy()
 
     second = SettingsWindow(root, config, lambda *_args: None, colours(), "0.2.7",
                             draft=draft)
     try:
-        assert second._slider.get() == 9, "the unsaved speed was thrown away"
-        assert second.draft()["speed_level"] == 9
+        assert second._minimized.get() is True, "the unsaved switch was thrown away"
+        assert second.draft()["start_minimized"] is True
     finally:
         second.window.destroy()
+
+
+# -- the Settings screen does not repeat the main window ------------------
+def test_settings_keeps_only_the_things_the_main_window_does_not_have(root):
+    """The design puts the shortcut and the speed on the main window only."""
+    from cursoriskey.config import Config
+    from cursoriskey.ui import SettingsWindow
+
+    config, _ = Config.from_dict({}, platform="linux")
+    window = SettingsWindow(root, config, lambda *_args: None, colours(), "0.2.8")
+    try:
+        assert not hasattr(window, "_slider"), "Settings still has a speed slider"
+        assert not hasattr(window, "_chip"), "Settings still has a shortcut chip"
+        assert window._theme is not None and window._accent is not None
+    finally:
+        window.window.destroy()
+
+
+# -- a coloured theme repaints the window itself --------------------------
+def test_every_theme_changes_the_window_background():
+    """The client's report: only the slider changed colour, not the window."""
+    from cursoriskey.theme import THEMES, palette
+
+    seen = {}
+    for name, _label, _card, _dot in THEMES:
+        colours = palette(name, "blue", False)
+        seen[name] = colours["window"]
+        assert colours["card"] != palette("light", "blue", False)["card"] or name == "light", (
+            "the card of theme %s is still the plain light card" % name)
+    assert len(set(seen.values())) == len(seen), "two themes share the same window colour"
+    for name in ("green", "purple", "red", "blue", "yellow"):
+        colours = palette(name, "blue", False)
+        assert colours["window"] != "#f8f9fb", "theme %s does not change the window" % name
+        assert colours["card"] != "#ffffff", "theme %s does not change the card" % name
+
+
+# -- the About screen answers at once -------------------------------------
+def test_the_about_dates_are_worked_out_once_and_never_with_git_in_a_build(monkeypatch):
+    from cursoriskey import buildinfo
+
+    calls = []
+    monkeypatch.setattr(buildinfo, "_from_git", lambda: calls.append(1) or ("2026-01-01", "2026-02-02"))
+    monkeypatch.setattr(buildinfo, "_CACHE", None)
+    monkeypatch.setattr(buildinfo, "CREATED", "2026-03-03")
+    monkeypatch.setattr(buildinfo, "LAST_UPDATED", "2026-04-04")
+    monkeypatch.setattr(buildinfo.sys, "frozen", True, raising=False)
+
+    first = buildinfo.dates()
+    second = buildinfo.dates()
+    assert first == ("2026-03-03", "2026-04-04")
+    assert first is second or first == second
+    assert calls == [], "a frozen build ran git to work out the dates"
