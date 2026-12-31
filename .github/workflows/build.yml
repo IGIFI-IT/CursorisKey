@@ -104,15 +104,18 @@ jobs:
       - name: Write the checksums
         run: |
           cd assets
-          find . -maxdepth 1 -type f -name 'CursorisKey-*-v*' ! -name '*folder*' -exec sha256sum {} + | sed 's| \./| |' | sort -k2 > SHA256SUMS.txt
+          find . -maxdepth 1 -type f \( -name 'CursorisKey-*-v*' -o -name 'CursorisKey-win-*-folder.zip' \) -exec sha256sum {} + | sed 's| \./| |' | sort -k2 > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Fingerprint the packaged modules
+        run: python3 scripts/fingerprint.py >> "$GITHUB_STEP_SUMMARY"
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
-          body_path: docs/RELEASE_NOTES_v0.2.9.md
+          body_path: docs/RELEASE_NOTES_v0.2.9.1.md
           fail_on_unmatched_files: false
           files: |
             assets/CursorisKey-win-v*.exe
+            assets/CursorisKey-win-*-folder.zip
             assets/CursorisKey-linux-v*
             assets/CursorisKey-macos-v*.zip
             assets/SHA256SUMS.txt

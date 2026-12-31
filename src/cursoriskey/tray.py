@@ -113,9 +113,16 @@ class TrayIcon:
         if icon is None or not self.available:
             return False
         try:
-            return bool(icon.visible)
+            if not icon.visible:
+                return False
         except Exception:  # pragma: no cover - tray backend quirk
             return False
+        # On X11 pystray says the icon is visible even when it never found a
+        # tray to dock into, so ask that backend whether it really has one.
+        # Other backends do not carry this attribute and are taken at their word.
+        if hasattr(icon, "_systray_manager"):
+            return getattr(icon, "_systray_manager", None) is not None
+        return True
 
     def set_active(self, active: bool) -> None:
         if self._icon is None:

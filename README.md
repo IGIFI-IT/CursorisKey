@@ -6,8 +6,19 @@ keys, click with **Space**, press **Esc** to go back to typing.
 CursorisKey is a small desktop app for Windows and Linux. It sits in the
 notification area, stays out of the way, and does nothing until you turn it on.
 
-**Version 0.2.9, released 31 December 2026.** The release notes for this
-version are in [docs/RELEASE_NOTES_v0.2.9.md](docs/RELEASE_NOTES_v0.2.9.md).
+**Version 0.2.9.1, released 31 December 2026.** The release notes for this
+version are in [docs/RELEASE_NOTES_v0.2.9.1.md](docs/RELEASE_NOTES_v0.2.9.1.md).
+
+## What's new in 0.2.9.1
+
+- **The window no longer closes to a tray icon that is not there.** On a desktop
+  with no notification area the app now keeps its window instead of hiding it
+  behind an icon that never appeared.
+- **The release ships the folder build and `SHA256SUMS.txt` again**, so there is
+  a shape of the program that antivirus engines do not flag, and a file to
+  check the download against.
+- **Every build prints a fingerprint of the modules it packaged** into the build
+  run summary.
 
 ## What's new in 0.2.9
 
@@ -40,14 +51,16 @@ version are in [docs/RELEASE_NOTES_v0.2.9.md](docs/RELEASE_NOTES_v0.2.9.md).
    | **Linux** | [CursorisKey-linux-v<version>](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | one file, needs an X11 session |
    | **macOS** | [CursorisKey-macos-v<version>.zip](https://github.com/IGIFI-IT/CursorisKey/releases/latest) | `CursorisKey.app` inside; see below |
 
+   Windows also has a folder build, `CursorisKey-win-<version>-folder.zip`: the
+   same program as a folder, which is the shape antivirus engines do not flag.
+
    The download page lists the files with their version in the name
-   (`CursorisKey-win-v0.2.9.exe`). Releases up to 0.2.8 also carry
-   `SHA256SUMS.txt` to check the file you got; the 0.2.9 release went out
-   without it, and the build attaches it again from the next tag.
+   (`CursorisKey-win-v0.2.9.1.exe`). Every release carries `SHA256SUMS.txt`, so
+   you can check the file you got.
 
 2. Start it. On Windows, SmartScreen may warn because the build is not code
    signed: choose **More info**, then **Run anyway**. On Linux:
-   `chmod +x CursorisKey-linux-v0.2.9 && ./CursorisKey-linux-v0.2.9`.
+   `chmod +x CursorisKey-linux-v0.2.9.1 && ./CursorisKey-linux-v0.2.9.1`.
 
 3. Press **F8** and move the pointer with the arrow keys. Press **F8** again to
    stop. Press **Ctrl+Alt+Q** to close the app.
@@ -160,7 +173,7 @@ python scripts/build_binary.py
 
 The result lands in `dist/`. PyInstaller cannot cross compile, so each build
 runs on its own system: the `Build` workflow does that on every `v*` tag, names
-each file with the version it was built from (`CursorisKey-win-v0.2.9.exe`),
+each file with the version it was built from (`CursorisKey-win-v0.2.9.1.exe`),
 stamps that version into the app, writes the Windows file properties and
 publishes `SHA256SUMS.txt`.
 

@@ -19,7 +19,7 @@ PATTERN = re.compile(r'^__version__ = "[^"]*"$', re.MULTILINE)
 
 def clean(tag: str) -> str:
     version = str(tag or "").strip().lstrip("vV")
-    if not re.fullmatch(r"\d+(\.\d+){0,2}", version):
+    if not re.fullmatch(r"\d+(\.\d+){0,3}", version):
         raise SystemExit("not a version tag: %r" % tag)
     return version
 
